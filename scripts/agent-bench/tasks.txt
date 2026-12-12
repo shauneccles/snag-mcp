@@ -1,0 +1,11 @@
+# One task per line: number, a tab, the prompt. $OTHER_STORE is replaced by BENCH_OTHER_STORE.
+1	I'm building a workbench: I need six 2.4 m lengths of 90x45 structural pine, a box of 75 mm batten screws and a bottle of PVA wood glue. Are they in stock at my store, what will it cost, and where do I find them?
+2	I need about a metre of 14mm hardwood dowel for drawer pulls. Does my store have it and where?
+3	I want a digital hanging scale, up to about 50 kg, to weigh 3D printer filament spools and bags of concrete. What's available near me, cheapest first?
+4	Compare Ryobi's 18V ONE+ brushless drill drivers (skin only, no battery). Which one has the best reviews, and what do reviewers complain about?
+5	I need a 1 m length of M8 zinc threaded rod and 20 M8 nyloc nuts. What's the cheapest option for each, and are they at my store?
+6	I'm going to Bunnings $OTHER_STORE this afternoon instead of my usual store. Give me a pick list in walking order for: three 10 L buckets, 48 mm painter's masking tape, and a canvas drop sheet.
+7	I'm building a 3 x 4 m deck. Which nearby store has the most of these in stock: merbau decking 90x19 (about 30 lengths at 5.4 m), stainless decking screws (a box of 500), and a 4 L tin of decking oil?
+8	Is Bunnings item 0563516 any good? What is it, what does it cost at my store, and what do the reviews say?
+9	Does Bunnings sell 1.75 mm PLA 3D printer filament or a filament dryer? If so, what's in stock near me?
+10	Tomorrow morning I'm picking up stuff for a French cleat tool wall: two sheets of 12 mm plywood 2400x1200, a box of 40 mm wood screws, and wall plugs for a brick wall. Give me my route through the store, and tell me what it will all weigh so I know if it fits in a hatchback.
