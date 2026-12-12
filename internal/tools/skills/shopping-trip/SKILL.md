@@ -52,10 +52,14 @@ Call `check_list` once with the whole list.
   the total.
 - Never drop a line silently. Tell the user to ask at the service desk, with the
   item number, for every line that is `stock_unknown`, `special_order`, or listed
-  as not on the map (no aisle or bay). For `out_of_stock` or `short` lines, offer
+  as not on the map (no aisle or bay). A `lookup_failed` line is different: the
+  check itself failed (`problem` says why), so say it could not be checked and
+  check it again later; it is not the store's answer. For `out_of_stock` or `short` lines, offer
   another store from a ranking or a substitute product.
 - Give the load summary: the longest item and the known weight. A weight or size
-  the listing does not publish is unknown: say so, and never estimate it.
+  the listing does not publish is unknown: say so, and never estimate it. Items in
+  `details_not_read` are not unpublished, only unread: say their weight could not
+  be read just now.
 - Stock is a count at the time of the check. The store's own website is the
   authority.
 
