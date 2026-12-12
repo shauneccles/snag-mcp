@@ -47,7 +47,9 @@ Call `check_list` once with the whole list.
 
 - No `store` and a preferred store saved: the pick list for that store.
   `store: "any"` ranks every nearby store instead, which is what to do when the
-  preferred store cannot fill the list.
+  preferred store cannot fill the list. The ranking gives every store's count of
+  every line, so it also answers which store has the most of an item: never check
+  stores one at a time for that.
 - Read the pick list's stops in their order, with floor, aisle and bay, and give
   the total.
 - Never drop a line silently. Tell the user to ask at the service desk, with the
