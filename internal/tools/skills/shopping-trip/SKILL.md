@@ -58,3 +58,9 @@ Call `check_list` once with the whole list.
   the listing does not publish is unknown: say so, and never estimate it.
 - Stock is a count at the time of the check. The store's own website is the
   authority.
+
+## When a call fails
+
+A tool that says the site is limiting requests names the time to try again. Wait
+until then and repeat only the call that failed; if the wait is long, tell the user
+what is still unchecked. Never work around it by checking stores one at a time.
