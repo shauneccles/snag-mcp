@@ -106,6 +106,18 @@ func (d *Deps) savedLocation() *geo.Place { return d.savedConfig().Location }
 // SavedLocation is the saved location, or nil when none is saved.
 func (d *Deps) SavedLocation() *geo.Place { return d.savedLocation() }
 
+// lookup annotates a tool that only reads from the site: it changes nothing,
+// repeating it changes nothing, and it reaches the web.
+func lookup() *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(true)}
+}
+
+// settings annotates set_location, which replaces the saved location and store
+// (and "none" forgets the store), looking stores up on the web to do it.
+func settings() *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: new(true)}
+}
+
 // preferredFor is the saved preferred store for a call at the saved location,
 // or nil: a call naming another location has stores of its own.
 func (d *Deps) preferredFor(location string) *StoreRef {
