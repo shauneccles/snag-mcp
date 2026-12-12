@@ -203,6 +203,11 @@ func registerCheckList(s *mcp.Server, d *Deps) {
 				len(covered), len(a.stores), a.radius, maxSearchStores)
 		}
 		out.Stores = shop.Rank(covered, lines)
+		if pref := d.preferredFor(in.Location); pref != nil {
+			for i := range out.Stores {
+				out.Stores[i].Preferred = out.Stores[i].ID == pref.ID
+			}
+		}
 		out.Load = load(soldSomewhere(wants, raws, covered), raws, products, detailsFailed)
 		return textAndJSON(rankSummary(out.Stores, len(wants), out.Coverage, out.Load), out), out, nil
 	})
@@ -479,8 +484,16 @@ func pickSummary(pl *pickList, l shop.Load, w *storemap.Walk, m *storemap.Map, m
 func rankSummary(rs []shop.Ranked, n int, cov Coverage, l shop.Load) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Checked stock for %s at %d of %s within %.0f km of %s.", plural(n, "item"), cov.StoresCovered, plural(cov.StoresInRadius, "store"), cov.RadiusKM, cov.Location)
-	for _, r := range rs[:min(5, len(rs))] {
-		fmt.Fprintf(&b, "\n- %s (%.1f km): %d/%d lines in stock, $%.2f; stock %s", r.Name, r.DistanceKM, r.Fillable, r.Of, r.CostInStock, stockList(r.Stock))
+	for i, r := range rs {
+		// The first five, and the user's own store wherever it ranks.
+		if i >= 5 && !r.Preferred {
+			continue
+		}
+		name := r.Name
+		if r.Preferred {
+			name += ", the user's store,"
+		}
+		fmt.Fprintf(&b, "\n- %s (%.1f km): %d/%d lines in stock, $%.2f; stock %s", name, r.DistanceKM, r.Fillable, r.Of, r.CostInStock, stockList(r.Stock))
 	}
 	if !slices.ContainsFunc(rs, func(r shop.Ranked) bool { return r.Complete }) {
 		b.WriteString("\nNo checked store can fill the whole list from stock.")

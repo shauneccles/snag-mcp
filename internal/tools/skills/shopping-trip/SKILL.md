@@ -10,8 +10,10 @@ needs, which product, how many, and whether it fits in the car.
 
 ## 1. Where
 
-The tools work from a saved location, and `check_list` from a saved preferred
-store when there is one. If a tool says the location is not set, ask the user
+The tools work from a saved location, and from a saved preferred store when there
+is one. That store is the user's choice: price and plan for it, and suggest
+another only when it cannot supply something, saying why. Never swap to the
+nearest store on your own. If a tool says the location is not set, ask the user
 for a postcode or suburb and call `set_location`. Never guess it. A `location`
 argument is for a one-off trip somewhere else.
 

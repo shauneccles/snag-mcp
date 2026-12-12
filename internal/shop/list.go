@@ -219,6 +219,8 @@ type Ranked struct {
 	// Stock is every line's status and count here, so the ranking alone says
 	// which store has the most of each item.
 	Stock []ItemStock `json:"stock"`
+	// Preferred marks the user's saved store.
+	Preferred bool `json:"preferred_store,omitempty"`
 }
 
 // ItemStock is one line's status and count at one store; Stock is nil when the
