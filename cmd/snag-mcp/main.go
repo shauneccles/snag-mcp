@@ -22,7 +22,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const version = "0.3.1"
+const version = "0.3.1+homelab.1"
 
 func main() {
 	var (
@@ -69,7 +69,7 @@ func main() {
 		return
 	}
 
-	server := mcp.NewServer(&mcp.Implementation{Name: "snag", Version: version}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "snag", Version: version}, tools.ServerOptions())
 	tools.Register(server, deps)
 	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil {
 		fatal("server: %v", err)

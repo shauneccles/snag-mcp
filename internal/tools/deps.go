@@ -66,6 +66,7 @@ func Register(s *mcp.Server, d *Deps) {
 	registerCheckList(s, d)
 	registerGetReviews(s, d)
 	registerApp(s, d)
+	registerSkills(s)
 }
 
 // ---------- location ----------

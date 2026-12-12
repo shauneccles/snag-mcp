@@ -166,6 +166,19 @@ snag-mcp: client "..." declares io.modelcontextprotocol/ui {"mimeTypes":["text/h
 snag-mcp: client "..." does not declare io.modelcontextprotocol/ui with text/html;profile=mcp-app: plain results, get_store_layout hidden
 ```
 
+## Skill
+
+The server ships a skill beside its tools, `shopping-trip`
+(`internal/tools/skills/shopping-trip/SKILL.md`): the whole workflow from a job
+to a pick list, including what to search when a search finds nothing and what
+to tell the user about lines with no stock count or no bay. Hosts that speak
+the MCP Skills extension (`io.modelcontextprotocol/skills`) load it on demand;
+others never see it. Claude Code loads skills from MCP servers in interactive
+sessions, not in `claude -p`.
+
+The extension comes from go-sdk's `extensions/skills`, merged after v1.9.1, so
+go.mod names a commit on its main branch until a release carries it.
+
 ## Location
 
 Asked for on first use and remembered. If your client supports MCP
