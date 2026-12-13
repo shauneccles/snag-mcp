@@ -111,6 +111,7 @@ Anything Bunnings does not publish is listed as unknown, never estimated.
 | `get_product` | Details for comparing: specs, connection details, documents, rating, dimensions, weight, nearest price |
 | `get_reviews` | Reviews (text, rating, date, helpful votes) and questions with answers |
 | `get_variants` | Every size of the same product (each length of a timber profile), with prices at your store and per metre |
+| `plan_cuts` | Which lengths of a profile to buy for a list of cuts, and how to cut each board, at your store's prices, with a car-length limit |
 | `get_store` | A store's address, phone, regular hours and whether it is open now, and the services it lists (timber cutting, courtesy trailer, key cutting, ...) |
 | `check_list` | A list against live stock: stores ranked, or a walking-order pick list and floor plan for one store |
 

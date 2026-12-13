@@ -69,6 +69,7 @@ func Register(s *mcp.Server, d *Deps) {
 	registerGetReviews(s, d)
 	registerGetStore(s, d)
 	registerGetVariants(s, d)
+	registerPlanCuts(s, d)
 	registerApp(s, d)
 	registerSkills(s)
 }
