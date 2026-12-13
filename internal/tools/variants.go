@@ -42,8 +42,9 @@ func (d *Deps) variantsOf(ctx context.Context, item string, stores []shop.Store,
 }
 
 type getVariantsIn struct {
-	ItemNumber string `json:"item_number" jsonschema:"Any one size of the product, from search_products, e.g. one length of a timber profile"`
-	Location   string `json:"location,omitempty" jsonschema:"Postcode or suburb for this call only. Omit to use the saved location."`
+	ItemNumber  string   `json:"item_number,omitempty" jsonschema:"Any one size of the product, from search_products, e.g. one length of a timber profile"`
+	ItemNumbers []string `json:"item_numbers,omitempty" jsonschema:"Several products' item numbers (up to 10), one size of each, instead of item_number"`
+	Location    string   `json:"location,omitempty" jsonschema:"Postcode or suburb for this call only. Omit to use the saved location."`
 }
 
 type variant struct {
@@ -61,13 +62,21 @@ type variant struct {
 	ThisItem      bool       `json:"this_item,omitempty"`
 }
 
+// variantsDetail is the sizes of one product.
+type variantsDetail struct {
+	ItemNumber    string    `json:"item_number"`
+	Variants      []variant `json:"variants"`
+	NotSoldNearby int       `json:"not_sold_nearby"`
+	Note          string    `json:"note,omitempty"`
+}
+
 type getVariantsOut struct {
-	ItemNumber     string    `json:"item_number"`
-	Variants       []variant `json:"variants"`
-	NotSoldNearby  int       `json:"not_sold_nearby"`
-	PreferredStore *StoreRef `json:"preferred_store,omitempty"`
-	Coverage       Coverage  `json:"coverage"`
-	Note           string    `json:"note,omitempty"`
+	variantsDetail
+	// MoreProducts is the sizes of each further item asked for, in order.
+	MoreProducts   []variantsDetail `json:"more_products,omitempty"`
+	NotFound       []string         `json:"not_found,omitempty"`
+	PreferredStore *StoreRef        `json:"preferred_store,omitempty"`
+	Coverage       Coverage         `json:"coverage"`
 }
 
 func registerGetVariants(s *mcp.Server, d *Deps) {
@@ -79,9 +88,10 @@ func registerGetVariants(s *mcp.Server, d *Deps) {
 			"volume of a paint, each pack size. For each one sold in person nearby: its price at the user's saved store (or the " +
 			"nearest that sells it), price per unit (per metre for timber), how many stores sell it, and length_mm when the name " +
 			"ends in a length. Use it before choosing a length or pack size; to cut a list of pieces from a profile, plan_cuts " +
-			"does the arithmetic. Stock is not checked: check_list does that.",
+			"does the arithmetic. Stock is not checked: check_list does that. Several products (up to 10) go in one call as " +
+			"item_numbers: the first comes back at the top level and the rest in more_products.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in getVariantsIn) (*mcp.CallToolResult, getVariantsOut, error) {
-		item, err := itemArg(in.ItemNumber)
+		items, err := itemsArg(in.ItemNumber, in.ItemNumbers)
 		if err != nil {
 			return nil, getVariantsOut{}, err
 		}
@@ -90,67 +100,90 @@ func registerGetVariants(s *mcp.Server, d *Deps) {
 			return nil, getVariantsOut{}, err
 		}
 		pref := d.preferredFor(in.Location)
-		out := getVariantsOut{ItemNumber: item, Variants: []variant{}, PreferredStore: pref, Coverage: a.cov}
+		out := getVariantsOut{variantsDetail: variantsDetail{ItemNumber: items[0], Variants: []variant{}}, PreferredStore: pref, Coverage: a.cov}
 		if len(a.stores) == 0 {
 			return textAndJSON(a.cov.Note, out), out, nil
 		}
 		stores := a.searchStores()
 		out.Coverage.StoresCovered = len(stores)
-		raws, err := d.variantsOf(ctx, item, stores, a.region)
+		// Two sizes of one product share one lookup.
+		var seen [][]bunnings.Raw
+		first, more, notFound, summary, err := batch(items, func(item string) (variantsDetail, string, error) {
+			i := slices.IndexFunc(seen, func(raws []bunnings.Raw) bool {
+				return slices.ContainsFunc(raws, func(r bunnings.Raw) bool { return r.Str("itemnumber") == item })
+			})
+			var raws []bunnings.Raw
+			if i >= 0 {
+				raws = seen[i]
+			} else if raws, err = d.variantsOf(ctx, item, stores, a.region); err != nil {
+				return variantsDetail{}, "", err
+			}
+			seen = append(seen, raws)
+			v, s := variantsFrom(item, raws, stores, pref)
+			return v, fmt.Sprintf("%s of item %s sold in person within %.0f km of %s.", plural(len(v.Variants), "size"), item,
+				a.radius, a.place.Label()) + s, nil
+		})
 		if err != nil {
 			return nil, getVariantsOut{}, err
 		}
-		for _, r := range raws {
-			offers := shop.Offers(r, stores)
-			if len(offers) == 0 {
-				out.NotSoldNearby++
-				continue
-			}
-			h := hit(r, offers, pref)
-			v := variant{ItemNumber: h.ItemNumber, Name: h.Name, UnitPrice: h.UnitPrice, StoresSelling: len(offers),
-				Price: h.NearestStores[0].Price, PriceAt: h.NearestStores[0].Name, ThisItem: h.ItemNumber == item}
-			if l, ok := shop.LengthFromName(h.Name); ok {
-				v.LengthMM = &l
-			}
-			if pref != nil {
-				at := h.PreferredStore != nil
-				v.AtUsersStore = &at
-				if at {
-					v.Price, v.PriceAt = h.PreferredStore.Price, h.PreferredStore.Name
-				}
-			}
-			out.Variants = append(out.Variants, v)
-		}
-		slices.SortStableFunc(out.Variants, func(a, b variant) int {
-			switch {
-			case a.LengthMM != nil && b.LengthMM != nil && *a.LengthMM != *b.LengthMM:
-				return cmp.Compare(*a.LengthMM, *b.LengthMM)
-			case (a.LengthMM == nil) != (b.LengthMM == nil):
-				if a.LengthMM != nil {
-					return -1
-				}
-				return 1
-			}
-			return strings.Compare(a.Name, b.Name)
-		})
-		summary := fmt.Sprintf("%s of item %s sold in person within %.0f km of %s.",
-			plural(len(out.Variants), "size"), item, a.radius, a.place.Label())
-		if out.NotSoldNearby > 0 {
-			summary += fmt.Sprintf(" %d more not sold nearby.", out.NotSoldNearby)
-		}
-		if len(out.Variants) == 0 {
-			out.Note = "No size of this product is sold in person nearby."
-			summary += " " + out.Note
-		}
-		for _, v := range out.Variants {
-			summary += fmt.Sprintf("\n- %s %s: $%.2f at %s", v.ItemNumber, v.Name, v.Price, v.PriceAt)
-			if v.UnitPrice != nil && v.UnitPrice.Per != "" {
-				summary += fmt.Sprintf(" ($%.2f per %s)", v.UnitPrice.Price, v.UnitPrice.Per)
-			}
-			if v.AtUsersStore != nil && !*v.AtUsersStore {
-				summary += "; not at " + pref.Name
-			}
-		}
+		out.variantsDetail, out.MoreProducts, out.NotFound = first, more, notFound
 		return textAndJSON(summary, out), out, nil
 	})
+}
+
+// variantsFrom is the sizes among raws sold in person at stores, shortest
+// first, and the summary's lines after its first.
+func variantsFrom(item string, raws []bunnings.Raw, stores []shop.Store, pref *StoreRef) (variantsDetail, string) {
+	out := variantsDetail{ItemNumber: item, Variants: []variant{}}
+	for _, r := range raws {
+		offers := shop.Offers(r, stores)
+		if len(offers) == 0 {
+			out.NotSoldNearby++
+			continue
+		}
+		h := hit(r, offers, pref)
+		v := variant{ItemNumber: h.ItemNumber, Name: h.Name, UnitPrice: h.UnitPrice, StoresSelling: len(offers),
+			Price: h.NearestStores[0].Price, PriceAt: h.NearestStores[0].Name, ThisItem: h.ItemNumber == item}
+		if l, ok := shop.LengthFromName(h.Name); ok {
+			v.LengthMM = &l
+		}
+		if pref != nil {
+			at := h.PreferredStore != nil
+			v.AtUsersStore = &at
+			if at {
+				v.Price, v.PriceAt = h.PreferredStore.Price, h.PreferredStore.Name
+			}
+		}
+		out.Variants = append(out.Variants, v)
+	}
+	slices.SortStableFunc(out.Variants, func(a, b variant) int {
+		switch {
+		case a.LengthMM != nil && b.LengthMM != nil && *a.LengthMM != *b.LengthMM:
+			return cmp.Compare(*a.LengthMM, *b.LengthMM)
+		case (a.LengthMM == nil) != (b.LengthMM == nil):
+			if a.LengthMM != nil {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	var summary string
+	if out.NotSoldNearby > 0 {
+		summary += fmt.Sprintf(" %d more not sold nearby.", out.NotSoldNearby)
+	}
+	if len(out.Variants) == 0 {
+		out.Note = "No size of this product is sold in person nearby."
+		summary += " " + out.Note
+	}
+	for _, v := range out.Variants {
+		summary += fmt.Sprintf("\n- %s %s: $%.2f at %s", v.ItemNumber, v.Name, v.Price, v.PriceAt)
+		if v.UnitPrice != nil && v.UnitPrice.Per != "" {
+			summary += fmt.Sprintf(" ($%.2f per %s)", v.UnitPrice.Price, v.UnitPrice.Per)
+		}
+		if v.AtUsersStore != nil && !*v.AtUsersStore {
+			summary += "; not at " + pref.Name
+		}
+	}
+	return out, summary
 }

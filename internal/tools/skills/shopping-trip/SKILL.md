@@ -58,7 +58,8 @@ same for `get_reviews`, rather than one call each. A product link or shelf label
 the user pastes works wherever an item number does. `get_reviews` gives what buyers said: quote it as reviewers' opinions,
 with how many reviews it rests on, and use `sort: "lowest"` to find the problems.
 Do not suggest an item whose `availability.sold_nearby` is false. `get_variants`
-lists every length or pack size of the same product, with prices. When pieces are
+lists every length or pack size of the same product, with prices, for up to 10
+items in one call. When pieces are
 to be cut from timber, follow the cut-list skill: `plan_cuts` chooses the lengths.
 
 ## 5. The trip

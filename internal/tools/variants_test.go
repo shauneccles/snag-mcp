@@ -59,3 +59,28 @@ func TestGetVariants(t *testing.T) {
 		t.Errorf("queries %q, summary %q", f.queries, text)
 	}
 }
+
+// Several items go in one call; a size of a product already looked up costs
+// no more searches, and an item not in the range is listed, not an error.
+func TestGetVariantsBatch(t *testing.T) {
+	f := profile(t)
+	inner := f.search
+	f.search = func(q, aq string) []bunnings.Raw {
+		if aq == "@itemnumber==(9100099)" {
+			return nil
+		}
+		return inner(q, aq)
+	}
+	out, text := call[getVariantsOut](t, f.session(t), "get_variants", map[string]any{
+		"item_numbers": []string{"9100012", "9100013", "9100099"}, "location": "3194"})
+	if out.ItemNumber != "9100012" || len(out.MoreProducts) != 1 || out.MoreProducts[0].ItemNumber != "9100013" ||
+		len(out.MoreProducts[0].Variants) != 3 || !out.MoreProducts[0].Variants[2].ThisItem {
+		t.Fatalf("out = %+v", out)
+	}
+	if len(out.NotFound) != 1 || out.NotFound[0] != "9100099" || !strings.Contains(text, "3 sizes of item 9100013") {
+		t.Errorf("not found %v, summary %q", out.NotFound, text)
+	}
+	if len(f.queries) != 3 {
+		t.Errorf("queries = %q: the second size should reuse the first's", f.queries)
+	}
+}
