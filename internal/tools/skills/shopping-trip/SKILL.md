@@ -34,6 +34,10 @@ waste). Say which items you assumed the user already has.
   Drop adjectives, try the singular, and search a size on its own.
 - When the user names a brand or a push-fit system, pass `brand`. Push-fit systems
   do not mix.
+- For timber, filter with `treatment`, `grade` and `species` rather than putting
+  them in the words.
+- A barcode the user scans off a product they have (12-14 digits) is a query on its
+  own and finds that product.
 - Quote prices as "from $x near you". They differ by store.
 
 ## 4. Choose
@@ -41,7 +45,9 @@ waste). Say which items you assumed the user already has.
 `get_product` gives specs, fitting details quoted from the listing, documents and
 package size. `get_reviews` gives what buyers said: quote it as reviewers' opinions,
 with how many reviews it rests on, and use `sort: "lowest"` to find the problems.
-Do not suggest an item whose `availability.sold_nearby` is false.
+Do not suggest an item whose `availability.sold_nearby` is false. `get_variants`
+lists every length or pack size of the same product, with prices. When pieces are
+to be cut from timber, follow the cut-list skill: `plan_cuts` chooses the lengths.
 
 ## 5. The trip
 
@@ -66,6 +72,9 @@ Call `check_list` once with the whole list.
   be read just now.
 - Stock is a count at the time of the check. The store's own website is the
   authority.
+- When the trip has a time, check `get_store`: the regular hours, and whether it is
+  open then. Public holidays may differ. It also lists services such as
+  `courtesy-trailer` and `we-cut-timber`.
 
 ## When a call fails
 
