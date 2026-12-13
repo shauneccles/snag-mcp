@@ -1,0 +1,70 @@
+package shop
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/kensantoso/snag-mcp/internal/bunnings"
+)
+
+// The facet gives paths at more than one depth; only the most specific are
+// categories to offer, and anything that is not a path is not one.
+func TestCategories(t *testing.T) {
+	vals := []bunnings.FacetValue{
+		{Value: "|hardware|", Count: 20},
+		{Value: "|hardware|hooks|picture-hanging-hooks|", Count: 13},
+		{Value: "|hardware|hooks|", Count: 13},
+		{Value: "|hardware|rigging|", Count: 3},
+		{Value: "Scales", Count: 2},
+		{Value: "|tools|measuring|scales|", Count: 2},
+	}
+	got := Categories(vals, 2)
+	want := []Category{
+		{ID: "|hardware|hooks|picture-hanging-hooks|", Name: "picture hanging hooks", In: "hooks", Count: 13},
+		{ID: "|hardware|rigging|", Name: "rigging", In: "hardware", Count: 3},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Categories = %+v", got)
+	}
+	if !ValidCategory("|tools|measuring|scales|") || ValidCategory("|tools|a b|") || ValidCategory("tools") || ValidCategory(`|a") OR (@x|`) {
+		t.Error("ValidCategory")
+	}
+}
+
+func TestLooseQuery(t *testing.T) {
+	for q, want := range map[string]string{
+		"travel luggage scale": "(luggage scale) OR (travel scale) OR (travel luggage)",
+		"food dehydrator":      "food OR dehydrator",
+		"dehydrator":           "",
+	} {
+		if got := LooseQuery(q); got != want {
+			t.Errorf("LooseQuery(%q) = %q", q, got)
+		}
+	}
+}
+
+func TestNamedWith(t *testing.T) {
+	if !NamedWith("Digital Luggage Scale 50kg", "luggage scale") || NamedWith("Gorilla 7kg Compact Digital Scale", "luggage scale") ||
+		NamedWith("anything", " ") {
+		t.Error("NamedWith")
+	}
+}
+
+func TestStripSizes(t *testing.T) {
+	for q, want := range map[string][2]any{
+		"dowel 14mm":               {"dowel", []string{"14mm"}},
+		"PLA filament 1.75mm":      {"PLA filament", []string{"1.75mm"}},
+		"M8 zinc threaded rod 1m":  {"zinc threaded rod", []string{"M8", "1m"}},
+		"90x45 treated pine 2.4m":  {"treated pine", []string{"90x45", "2.4m"}},
+		"hanging scale 50kg":       {"hanging scale", []string{"50kg"}},
+		"decking screws 500":       {"decking screws", []string{"500"}},
+		"digital hanging scale":    {"digital hanging scale", []string(nil)},
+		"14mm":                     {"14mm", []string(nil)},
+		"18V brushless drill skin": {"brushless drill skin", []string{"18V"}},
+	} {
+		rest, dropped := StripSizes(q)
+		if rest != want[0] || !reflect.DeepEqual(dropped, want[1]) {
+			t.Errorf("StripSizes(%q) = %q, %q", q, rest, dropped)
+		}
+	}
+}

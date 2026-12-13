@@ -90,7 +90,7 @@ func registerSetLocation(s *mcp.Server, d *Deps) {
 // ---------- search_products ----------
 
 type searchIn struct {
-	Query     string  `json:"query" jsonschema:"What to look for, in shop words: 'masonry drill bit 10mm', '90x45 treated pine', 'decking screws'; or a barcode (12-14 digits) scanned from a product the user has"`
+	Query     string  `json:"query,omitempty" jsonschema:"What to look for, in shop words: 'masonry drill bit 10mm', '90x45 treated pine', 'decking screws'; or a barcode (12-14 digits) scanned from a product the user has. May be empty when category is given."`
 	Location  string  `json:"location,omitempty" jsonschema:"Postcode or suburb for this search only. Omit to use the saved location."`
 	RadiusKM  float64 `json:"radius_km,omitempty" jsonschema:"How far to look for stores, in km. Default 50. Widen only after asking the user."`
 	Limit     int     `json:"limit,omitempty" jsonschema:"Maximum products to return. Default 10, at most 25."`
@@ -98,6 +98,7 @@ type searchIn struct {
 	Treatment string  `json:"treatment,omitempty" jsonschema:"Timber only: 'untreated', a hazard level ('H2', 'H3', 'H4', 'H5') or a preservative ('CCA', 'Micropro', 'Tanalith E')"`
 	Grade     string  `json:"grade,omitempty" jsonschema:"Timber only: structural grade, e.g. 'MGP10', 'MGP12', 'F7', 'F17'"`
 	Species   string  `json:"species,omitempty" jsonschema:"Timber only: species, e.g. 'pine', 'merbau', 'spotted gum'"`
+	Category  string  `json:"category,omitempty" jsonschema:"Only this category: an id from a previous result's categories, e.g. '|building-hardware|fasteners-fixings|nuts-bolts|nuts|'. With a category, query may be empty, to list what the category sells nearby."`
 }
 
 type storePrice struct {
@@ -160,6 +161,15 @@ type searchOut struct {
 	// FilterValues, when one matched none, are the values sold nearby.
 	FiltersMatched map[string][]string              `json:"filters_matched,omitempty"`
 	FilterValues   map[string][]bunnings.FacetValue `json:"filter_values,omitempty"`
+	// Categories are the categories the matches fall in, most matches first.
+	Categories []shop.Category `json:"categories,omitempty"`
+	// DroppedWords are the sizes left out when nothing matched with them.
+	DroppedWords []string `json:"dropped_words,omitempty"`
+	// ListedNotNearby, when nothing matched, counts the products Bunnings
+	// lists for the words that are not sold in person nearby.
+	ListedNotNearby *int `json:"listed_not_nearby,omitempty"`
+	// ListedExamples name a few of those listed products.
+	ListedExamples []string `json:"listed_examples,omitempty"`
 	// Barcode is set when the query was a barcode, which was looked up as one.
 	Barcode string `json:"barcode,omitempty"`
 	Note    string `json:"note,omitempty"`
@@ -184,10 +194,21 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			"gives them as published. Treatment names vary: a product naming only its preservative ('Tanalith E') is not " +
 			"matched by a hazard level, so when an H-level search finds little, try the preservative too and check the product. " +
 			"A filter matching nothing lists the values sold nearby in filter_values. " +
+			"`categories` gives the categories the matches fall in, with counts. When they are not what was meant (a 'hanging scale' " +
+			"search landing in picture-hanging hooks), pass the right one's id as `category` to search within it, or with an empty " +
+			"query to list it. When nothing matches every word, the search retries once without the sizes (`dropped_words`: check " +
+			"each name's size, as the size asked for may not be sold). When still nothing matches, `listed_not_nearby` says whether " +
+			"Bunnings lists the words at all; when it lists none, the search retries on most of the words (`matched_any_word`). " +
+			"Read the note before rephrasing: it says when the thing is not sold in person nearby, which more searches will not change. " +
 			"Prices differ by store and region, so quote them as 'from $x near you'.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, searchOut, error) {
-		if strings.TrimSpace(in.Query) == "" {
-			return nil, searchOut{}, fmt.Errorf("query is required")
+		in.Category = strings.TrimSpace(in.Category)
+		if strings.TrimSpace(in.Query) == "" && in.Category == "" {
+			return nil, searchOut{}, fmt.Errorf("query is required, unless category is given")
+		}
+		if in.Category != "" && !shop.ValidCategory(in.Category) {
+			return nil, searchOut{}, fmt.Errorf("category takes an id from a result's categories, such as "+
+				"|building-hardware|fasteners-fixings|nuts-bolts|nuts|, which starts and ends with |; got %q", in.Category)
 		}
 		limit := in.Limit
 		if limit <= 0 {
@@ -213,6 +234,9 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			aq += " AND " + shop.BarcodeQuery(code)
 			fields = append(fields, "barcodes")
 		}
+		if in.Category != "" {
+			aq += " AND " + shop.CategoryQuery(in.Category)
+		}
 		search := func(q string) (*bunnings.SearchResult, error) {
 			return d.API.Search(ctx, bunnings.SearchRequest{
 				Query: q, AQ: aq, Fields: fields,
@@ -220,6 +244,7 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 				// Over-fetch: the server-side filter is a first cut, and
 				// anything failing the full rule here is dropped.
 				Count: min(limit*2+5, 50),
+				Facet: "@categories", FacetMax: 20,
 			})
 		}
 		// brandsFor reports which brands do match the query nearby, so a
@@ -300,14 +325,58 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 					out.Products = append(out.Products, hit(r, offers, pref))
 				}
 			}
+			out.Categories = shop.Categories(res.Facet, 6)
 		}
 		qualify(res)
-		// Within one brand, every word of a query often matches nothing
-		// because the brand names things its own way ("16 x 15mm" rather than
-		// "16mm"). One retry on any word, flagged as such.
-		if len(out.Products) == 0 && len(out.BrandsMatched) > 0 {
-			if anyq := shop.AnyWordQuery(query); anyq != "" {
-				if res, err := search(anyq); err == nil {
+		// Every word of a query often matches nothing because the store names
+		// things its own way: a size it does not stock, or "16 x 15mm" rather
+		// than "16mm". One retry without the sizes, flagged as such.
+		rest, dropped := shop.StripSizes(query)
+		if len(out.Products) == 0 && !byBarcode {
+			if len(dropped) > 0 {
+				if res, err := search(rest); err == nil {
+					qualify(res)
+					if len(out.Products) > 0 {
+						out.DroppedWords = dropped
+					}
+				}
+			}
+		}
+		// Still nothing: whether Bunnings lists the words (without sizes) at
+		// all says if more searching could help. Listed but not sold nearby
+		// is the answer.
+		if len(out.Products) == 0 && !byBarcode && len(out.BrandsMatched) == 0 && strings.TrimSpace(rest) != "" {
+			listed := "@isactive==true AND @batchcountry==(AU)"
+			if in.Category != "" {
+				listed += " AND " + shop.CategoryQuery(in.Category)
+			}
+			if r, err := d.API.Search(ctx, bunnings.SearchRequest{
+				Query: rest, AQ: listed, Fields: []string{"name"}, Store: stores[0].ID, Region: a.region, Count: 50,
+			}); err == nil {
+				// Partial matches are counted too: only a name with every
+				// word is the thing asked for.
+				n := 0
+				for _, x := range r.Results {
+					if name := x.Str("name"); shop.NamedWith(name, rest) {
+						n++
+						if len(out.ListedExamples) < 3 {
+							out.ListedExamples = append(out.ListedExamples, name)
+						}
+					}
+				}
+				out.ListedNotNearby = &n
+			}
+		}
+		// Within one brand, any word: the brand names things its own way.
+		// Otherwise, when Bunnings lists nothing with every word, most of
+		// the words. Either is flagged as such.
+		if len(out.Products) == 0 && !byBarcode && (out.ListedNotNearby == nil || *out.ListedNotNearby == 0) {
+			loose := shop.LooseQuery(query)
+			if len(out.BrandsMatched) > 0 {
+				loose = shop.AnyWordQuery(query)
+			}
+			if loose != "" {
+				if res, err := search(loose); err == nil {
 					qualify(res)
 					out.MatchedAnyWord = len(out.Products) > 0
 				}
@@ -315,7 +384,7 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 		}
 
 		summary := fmt.Sprintf("%s for %q sold in person within %.0f km of %s (%s checked).",
-			plural(len(out.Products), "product"), in.Query, a.radius, a.place.Label(), plural(len(stores), "store"))
+			plural(len(out.Products), "product"), searchLabel(in), a.radius, a.place.Label(), plural(len(stores), "store"))
 		if len(out.BrandsMatched) > 0 {
 			summary += " Brand: " + strings.Join(out.BrandsMatched, ", ") + "."
 		}
@@ -338,12 +407,33 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 				"the brands that do match; do not substitute one without telling the user, as fitting systems do not mix.",
 				strings.Join(out.BrandsMatched, ", "))
 			summary += " " + out.Note + brandLine(out)
+		case len(out.Products) == 0 && out.ListedNotNearby != nil && *out.ListedNotNearby > 0:
+			out.Note = fmt.Sprintf("Bunnings lists %s named with these words (listed_examples), but none is sold in person within "+
+				"%.0f km: they are online, marketplace or other regions only. More searches for the same name will not change that. "+
+				"Tell the user, or look for something else that does the job in the categories of a broader search; ask before "+
+				"widening radius_km.", plural(*out.ListedNotNearby, "product"), a.radius)
+			summary += " " + out.Note + "\nListed: " + strings.Join(out.ListedExamples, "; ")
+		case len(out.Products) == 0 && out.ListedNotNearby != nil:
+			out.Note = "Bunnings lists nothing named with these words, even without the sizes. Check the spelling, or search a " +
+				"shorter, more general name for the thing, then narrow it with one of the categories that search gives."
+			summary += " " + out.Note
 		case len(out.Products) == 0:
 			out.Note = "Nothing matching is sold in a store within the radius. Try other words, or ask the user before widening radius_km."
 			summary += " " + out.Note
-		case out.MatchedAnyWord:
-			out.Note = "No product had every word of the query; these match some of the words. Check each one fits the need."
+		case len(out.DroppedWords) > 0:
+			out.Note = fmt.Sprintf("Nothing sold nearby matched with %s; these match the other words. Check each name's size: "+
+				"the size asked for may not be sold nearby, so offer the nearest and say so.", strings.Join(out.DroppedWords, " "))
 			summary += " " + out.Note
+		case out.MatchedAnyWord:
+			out.Note = "No product had every word of the query; these match some of the words. Check each one fits the need, " +
+				"and see categories for where they are."
+			if out.ListedNotNearby != nil {
+				out.Note = "Bunnings lists nothing named with every word of the query, so check its spelling. " + out.Note
+			}
+			summary += " " + out.Note
+		}
+		if len(out.Categories) > 0 {
+			summary += "\nCategories: " + categoryLine(out.Categories) + ". Pass one's id as category to search within it."
 		}
 		for _, p := range out.Products {
 			summary += fmt.Sprintf("\n- %s %s: %s at %s", p.ItemNumber, p.Name, priceRange(p.PriceMin, p.PriceMax), plural(p.StoresSelling, "store"))
@@ -449,4 +539,24 @@ func facetList(vals []bunnings.FacetValue) string {
 		s[i] = fmt.Sprintf("%s (%d)", v.Value, v.Count)
 	}
 	return strings.Join(s, ", ")
+}
+
+// searchLabel names what was searched for in the summary.
+func searchLabel(in searchIn) string {
+	switch {
+	case strings.TrimSpace(in.Query) == "":
+		return "everything in " + in.Category
+	case in.Category != "":
+		return in.Query + " in " + in.Category
+	}
+	return in.Query
+}
+
+// categoryLine lists categories with their counts and ids.
+func categoryLine(cs []shop.Category) string {
+	parts := make([]string, len(cs))
+	for i, c := range cs {
+		parts[i] = fmt.Sprintf("%s (%d, %s)", c.Name, c.Count, c.ID)
+	}
+	return strings.Join(parts, "; ")
 }

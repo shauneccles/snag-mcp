@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -67,6 +68,7 @@ func newFakeBunnings(t *testing.T) *fakeBunnings {
 			Q       string           `json:"q"`
 			AQ      string           `json:"aq"`
 			GroupBy []map[string]any `json:"groupBy"`
+			Count   int              `json:"numberOfResults"`
 		}
 		b, _ := io.ReadAll(r.Body)
 		json.Unmarshal(b, &body)
@@ -76,6 +78,7 @@ func newFakeBunnings(t *testing.T) *fakeBunnings {
 			GroupBy    []map[string]any `json:"groupByResults"`
 		}
 		if len(body.GroupBy) > 0 {
+			// A facet, alone (no results asked for) or beside a search.
 			var vals []map[string]any
 			field, _ := body.GroupBy[0]["field"].(string)
 			src := f.brands
@@ -86,14 +89,16 @@ func newFakeBunnings(t *testing.T) *fakeBunnings {
 				vals = append(vals, map[string]any{"value": b, "numberOfResults": 1})
 			}
 			data.GroupBy = []map[string]any{{"values": vals}}
-		} else {
+		}
+		if len(body.GroupBy) == 0 || body.Count > 0 {
 			f.mu.Lock()
 			f.queries = append(f.queries, body.Q+" | "+body.AQ)
 			f.mu.Unlock()
-			for _, raw := range f.search(body.Q, body.AQ) {
+			hits := f.search(body.Q, body.AQ)
+			for _, raw := range hits[:min(len(hits), body.Count)] {
 				data.Results = append(data.Results, map[string]any{"raw": raw})
 			}
-			data.TotalCount = len(data.Results)
+			data.TotalCount = len(hits)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"statusDetails": map[string]any{"state": "SUCCESS"}, "data": data})
 	}))
@@ -225,8 +230,10 @@ func TestBrandSearchRetriesOnAnyWord(t *testing.T) {
 	if !out.MatchedAnyWord || len(out.Products) != 1 || out.Products[0].ItemNumber != "9100006" || !strings.Contains(out.Note, "every word") {
 		t.Errorf("out = %+v", out)
 	}
-	if len(f.queries) != 2 || !strings.HasPrefix(f.queries[0], "PEX 16mm female |") || !strings.Contains(f.queries[0], `@brandname==("FlowLink")`) ||
-		!strings.Contains(f.queries[1], " OR ") || strings.Contains(strings.ToLower(f.queries[1]), "flowlink |") {
+	// Without the size first, then on any word.
+	if len(f.queries) != 3 || !strings.HasPrefix(f.queries[0], "PEX 16mm female |") || !strings.Contains(f.queries[0], `@brandname==("FlowLink")`) ||
+		!strings.HasPrefix(f.queries[1], "PEX female |") ||
+		!strings.Contains(f.queries[2], " OR ") || strings.Contains(strings.ToLower(f.queries[2]), "flowlink |") {
 		t.Errorf("queries = %q", f.queries)
 	}
 
@@ -298,5 +305,96 @@ func TestTimberFilters(t *testing.T) {
 	}
 	if len(f.queries) != 1 {
 		t.Errorf("an unmatched filter still searched: %q", f.queries)
+	}
+}
+
+// Every search says which categories its matches fall in, and a category
+// from that list narrows the next search, with or without words.
+func TestSearchCategories(t *testing.T) {
+	ref := referenceRaws(t)
+	f := newFakeBunnings(t)
+	f.facets = map[string][]string{"@categories": {"|hardware|", "|hardware|hooks|picture-hanging-hooks|", "|tools|measuring|scales|"}}
+	f.search = func(q, aq string) []bunnings.Raw { return []bunnings.Raw{ref["9100002"]} }
+	cs := f.session(t)
+	out, text := call[searchOut](t, cs, "search_products", map[string]any{"query": "hanging scale", "location": "3194"})
+	if len(out.Categories) != 2 || out.Categories[0].Name != "picture hanging hooks" || out.Categories[1].ID != "|tools|measuring|scales|" {
+		t.Fatalf("categories = %+v", out.Categories)
+	}
+	if !strings.Contains(text, "scales (1, |tools|measuring|scales|)") {
+		t.Errorf("summary = %q", text)
+	}
+
+	f.queries = nil
+	call[searchOut](t, cs, "search_products", map[string]any{"category": "|tools|measuring|scales|", "location": "3194"})
+	if len(f.queries) != 1 || !strings.HasPrefix(f.queries[0], " | ") || !strings.Contains(f.queries[0], `@categories=="|tools|measuring|scales|"`) {
+		t.Errorf("category search sent %q", f.queries)
+	}
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "search_products",
+		Arguments: map[string]any{"query": "scale", "category": "scales", "location": "3194"}})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "starts and ends with |") {
+		t.Errorf("a category name, not an id, = %v %+v", err, res)
+	}
+}
+
+// A size the store does not stock is dropped once, and the result says so.
+func TestSearchDropsSizes(t *testing.T) {
+	ref := referenceRaws(t)
+	f := newFakeBunnings(t)
+	f.search = func(q, aq string) []bunnings.Raw {
+		if q == "dowel" {
+			return []bunnings.Raw{ref["9100002"]}
+		}
+		return nil
+	}
+	out, text := call[searchOut](t, f.session(t), "search_products", map[string]any{"query": "dowel 14mm", "location": "3194"})
+	if len(out.Products) != 1 || !slices.Equal(out.DroppedWords, []string{"14mm"}) || out.MatchedAnyWord || !strings.Contains(text, "with 14mm") {
+		t.Errorf("out = %+v\n%s", out, text)
+	}
+	if len(f.queries) != 2 {
+		t.Errorf("queries = %q", f.queries)
+	}
+}
+
+// When nothing nearby matches even loosely, the result says whether Bunnings
+// lists the words at all, so the agent stops rephrasing.
+func TestSearchListedNotNearby(t *testing.T) {
+	ref := referenceRaws(t)
+	f := newFakeBunnings(t)
+	f.search = func(q, aq string) []bunnings.Raw {
+		if strings.Contains(aq, "fulfilmentoptions") {
+			return nil
+		}
+		named := maps.Clone(ref["9100002"])
+		named["name"] = json.RawMessage(`"Example 1kg PLA Print Filament"`)
+		return []bunnings.Raw{named, ref["9100004"]} // the second is a partial match
+	}
+	out, text := call[searchOut](t, f.session(t), "search_products", map[string]any{"query": "PLA filament 1.75mm", "location": "3194"})
+	if len(out.Products) != 0 || out.ListedNotNearby == nil || *out.ListedNotNearby != 1 || !strings.Contains(text, "online, marketplace") ||
+		!slices.Equal(out.ListedExamples, []string{"Example 1kg PLA Print Filament"}) {
+		t.Errorf("out = %+v\n%s", out, text)
+	}
+	// The words as asked, without the size, then the listing, which ends it.
+	if len(f.queries) != 3 || !strings.HasPrefix(f.queries[2], "PLA filament |") || strings.Contains(f.queries[2], "fulfilmentoptions") {
+		t.Errorf("queries = %q", f.queries)
+	}
+
+	// Listed nowhere: most of the words, as loose matches.
+	f.queries = nil
+	f.search = func(q, aq string) []bunnings.Raw {
+		if q == "(luggage scale) OR (travel scale) OR (travel luggage)" {
+			return []bunnings.Raw{ref["9100002"]}
+		}
+		return nil
+	}
+	out, text = call[searchOut](t, f.session(t), "search_products", map[string]any{"query": "travel luggage scale", "location": "3194"})
+	if !out.MatchedAnyWord || len(out.Products) != 1 || out.ListedNotNearby == nil || *out.ListedNotNearby != 0 || len(f.queries) != 3 ||
+		!strings.Contains(out.Note, "check its spelling") {
+		t.Errorf("out = %+v\n%s\n%q", out, text, f.queries)
+	}
+	f.search = func(q, aq string) []bunnings.Raw { return nil }
+	out, text = call[searchOut](t, f.session(t), "search_products", map[string]any{"query": "spring balance", "location": "3194"})
+	if out.ListedNotNearby == nil || *out.ListedNotNearby != 0 || !strings.Contains(text, "lists nothing") {
+		t.Errorf("out = %+v\n%s", out, text)
 	}
 }
