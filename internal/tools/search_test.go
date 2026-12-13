@@ -191,6 +191,16 @@ func referenceRaws(t *testing.T) map[string]bunnings.Raw {
 	return out
 }
 
+// with is a copy of r with string fields set, as pairs of name and value:
+// another item made from a reference one.
+func with(r bunnings.Raw, fields ...string) bunnings.Raw {
+	r = maps.Clone(r)
+	for i := 0; i+1 < len(fields); i += 2 {
+		r[fields[i]] = json.RawMessage(strconv.Quote(fields[i+1]))
+	}
+	return r
+}
+
 // A brand filter narrows a search; it never widens what counts as available.
 // Even if the brand matched and Coveo returned the trap items, the WA-only
 // cement (a stale $1.54 at Northfield, no in-store fulfilment) and the
@@ -375,8 +385,7 @@ func TestSearchListedNotNearby(t *testing.T) {
 		if strings.Contains(aq, "fulfilmentoptions") {
 			return nil
 		}
-		named := maps.Clone(ref["9100002"])
-		named["name"] = json.RawMessage(`"Example 1kg PLA Print Filament"`)
+		named := with(ref["9100002"], "name", "Example 1kg PLA Print Filament")
 		return []bunnings.Raw{named, ref["9100004"]} // the second is a partial match
 	}
 	out, text := call[searchOut](t, f.session(t), "search_products", map[string]any{"query": "PLA filament 1.75mm", "location": "3194"})
@@ -414,13 +423,8 @@ func TestSearchListedNotNearby(t *testing.T) {
 // Bunnings names one with every word anywhere.
 func TestSearchPartialMatches(t *testing.T) {
 	ref := referenceRaws(t)
-	rod := func(item, name string) bunnings.Raw {
-		r := maps.Clone(ref["9100004"])
-		r["itemnumber"] = json.RawMessage(strconv.Quote(item))
-		r["name"] = json.RawMessage(strconv.Quote(name))
-		return r
-	}
-	galv, zinc := rod("9200001", "Example M8 x 1.2m Galvanised Threaded Rod"), rod("9200002", "Example M10 x 1m Zinc Plated Threaded Rods")
+	galv := with(ref["9100004"], "itemnumber", "9200001", "name", "Example M8 x 1.2m Galvanised Threaded Rod")
+	zinc := with(ref["9100004"], "itemnumber", "9200002", "name", "Example M10 x 1m Zinc Plated Threaded Rods")
 	listed := []bunnings.Raw{{"name": json.RawMessage(`"Example M8 x 1m Zinc Plated Threaded Rod"`)}}
 	f := newFakeBunnings(t)
 	f.search = func(q, aq string) []bunnings.Raw {
@@ -440,7 +444,7 @@ func TestSearchPartialMatches(t *testing.T) {
 	if got := out.Products[1].LacksWords; !slices.Equal(got, []string{"M8"}) {
 		t.Errorf("M10 rod lacks %v (a plural name still has rod)", got)
 	}
-	if out.ListedNotNearby == nil || *out.ListedNotNearby != 1 || !strings.Contains(out.Note, "lists 1 product named with every word") {
+	if out.ListedNotNearby == nil || *out.ListedNotNearby != 1 || !strings.Contains(out.Note, `lists 1 product named with every word of "M8 zinc threaded rod"`) {
 		t.Errorf("listed = %v, note = %q", out.ListedNotNearby, out.Note)
 	}
 	if !strings.Contains(text, "Threaded Rod: ") || !strings.Contains(text, "(lacks zinc)") {

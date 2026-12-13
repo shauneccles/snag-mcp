@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"strings"
 	"testing"
 
@@ -18,8 +17,7 @@ import (
 func TestAddAlternatives(t *testing.T) {
 	ref := referenceRaws(t) // 9100002 is sold In-Store at Northfield
 	mk := func(item, name, base string) bunnings.Raw {
-		r := maps.Clone(ref["9100002"])
-		r["itemnumber"], r["name"], r["baseproduct"] = json.RawMessage(`"`+item+`"`), json.RawMessage(`"`+name+`"`), json.RawMessage(`"`+base+`"`)
+		r := with(ref["9100002"], "itemnumber", item, "name", name, "baseproduct", base)
 		r["categories"] = json.RawMessage(`["|hardware|","|hardware|nuts|lock-nuts|"]`)
 		return r
 	}

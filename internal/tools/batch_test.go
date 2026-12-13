@@ -2,9 +2,7 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -23,9 +21,7 @@ func TestGetProductBatch(t *testing.T) {
 		var out []bunnings.Raw
 		for _, item := range []string{"9200001", "9200002"} {
 			if strings.Contains(aq, item) {
-				r := maps.Clone(ref["9100002"])
-				r["itemnumber"] = json.RawMessage(`"` + item + `"`)
-				out = append(out, r)
+				out = append(out, with(ref["9100002"], "itemnumber", item))
 			}
 		}
 		return out

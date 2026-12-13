@@ -7,8 +7,13 @@ import (
 	"strings"
 )
 
-// maxBatch is how many items one get_product or get_reviews call takes.
+// maxBatch is how many items one get_product, get_reviews or get_variants
+// call takes.
 const maxBatch = 10
+
+// batchNote ends the description of each tool that takes item_numbers.
+var batchNote = fmt.Sprintf("Several products (up to %d) go in one call as item_numbers: the first comes back at the top "+
+	"level and the rest in more_products.", maxBatch)
 
 // itemsArg reads item_number and item_numbers into one list, item_number
 // first, without repeats.

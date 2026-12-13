@@ -2,7 +2,6 @@ package tools
 
 import (
 	"encoding/json"
-	"maps"
 	"strings"
 	"testing"
 
@@ -14,12 +13,8 @@ import (
 func profile(t *testing.T) *fakeBunnings {
 	ref := referenceRaws(t)
 	length := func(item, name string, price float64) bunnings.Raw {
-		r := maps.Clone(ref["9100001"])
-		r["itemnumber"] = json.RawMessage(`"` + item + `"`)
-		r["name"] = json.RawMessage(`"Example 90 x 45mm Pine ` + name + `"`)
-		b, _ := json.Marshal(price)
-		r["price_0101"] = b
-		r["baseproduct"] = json.RawMessage(`"Base_9100010"`)
+		r := with(ref["9100001"], "itemnumber", item, "name", "Example 90 x 45mm Pine "+name, "baseproduct", "Base_9100010")
+		r["price_0101"], _ = json.Marshal(price)
 		return r
 	}
 	lengths := []bunnings.Raw{

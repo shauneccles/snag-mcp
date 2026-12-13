@@ -72,13 +72,14 @@ func Offers(r bunnings.Raw, stores []Store) []Offer {
 }
 
 // SearchFields lists the raw fields a search must request so Offers and
-// Exclusion can be applied: the shared ones plus three per store.
+// Exclusion can be applied: the shared ones (with the base product, which
+// ties the sizes of one product together) plus four per store.
 func SearchFields(stores []Store, region string) []string {
 	f := []string{
 		"itemnumber", "name", "brandname", "productroutingurl", "rating", "ratingcount",
 		"isactive", "sellername", "availableinregions", "unitofprice",
 		"comparisonunit", "comparisonunitofmeasure",
-		"promotionalcampaign", "promotionalcampaignend",
+		"promotionalcampaign", "promotionalcampaignend", "baseproduct",
 	}
 	f = append(f, TimberFields...)
 	if region != "" {
@@ -90,6 +91,10 @@ func SearchFields(stores []Store, region string) []string {
 	return f
 }
 
+// ListedQuery is the Coveo advanced query for everything Bunnings lists in its
+// Australian range, sold in person or not.
+const ListedQuery = "@isactive==true AND @batchcountry==(AU)"
+
 // AvailabilityQuery is the Coveo advanced query that narrows a search to items
 // some store in the list might sell in person. It is a first cut on the server
 // so results are not wasted on delivery-only lines; Offers is still the rule.
@@ -98,7 +103,7 @@ func AvailabilityQuery(stores []Store) string {
 	for i, s := range stores {
 		ors[i] = fmt.Sprintf(`@fulfilmentoptions_%s==("In-Store","Click & Collect")`, s.ID)
 	}
-	return "@isactive==true AND @batchcountry==(AU) AND NOT @sellername AND (" + strings.Join(ors, " OR ") + ")"
+	return ListedQuery + " AND NOT @sellername AND (" + strings.Join(ors, " OR ") + ")"
 }
 
 var barcodeRE = regexp.MustCompile(`^[0-9]{12,14}$`)

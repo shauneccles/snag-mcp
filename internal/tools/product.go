@@ -79,8 +79,7 @@ func registerGetProduct(s *mcp.Server, d *Deps) {
 			"Push-fit systems (SmarteX, SharkBite, ...) do not mix: check the brand and compatible pipe. " +
 			"weight_kg is null and packages empty when Bunnings does not publish them: say unknown, do not estimate. " +
 			"Reviews are a separate tool, get_reviews. " +
-			"If availability.sold_nearby is false, do not suggest the product to the user. " +
-			"Several products (up to 10) go in one call as item_numbers: the first comes back at the top level and the rest in more_products.",
+			"If availability.sold_nearby is false, do not suggest the product to the user. " + batchNote,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in getProductIn) (*mcp.CallToolResult, getProductOut, error) {
 		items, err := itemsArg(in.ItemNumber, in.ItemNumbers)
 		if err != nil {

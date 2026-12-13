@@ -32,7 +32,7 @@ func (d *Deps) variantsOf(ctx context.Context, item string, stores []shop.Store,
 		aq = q
 	}
 	res, err = d.API.Search(ctx, bunnings.SearchRequest{
-		AQ: aq, Fields: append(shop.SearchFields(stores, region), "baseproduct"),
+		AQ: aq, Fields: shop.SearchFields(stores, region),
 		Store: stores[0].ID, Region: region, Count: 50,
 	})
 	if err != nil {
@@ -88,8 +88,7 @@ func registerGetVariants(s *mcp.Server, d *Deps) {
 			"volume of a paint, each pack size. For each one sold in person nearby: its price at the user's saved store (or the " +
 			"nearest that sells it), price per unit (per metre for timber), how many stores sell it, and length_mm when the name " +
 			"ends in a length. Use it before choosing a length or pack size; to cut a list of pieces from a profile, plan_cuts " +
-			"does the arithmetic. Stock is not checked: check_list does that. Several products (up to 10) go in one call as " +
-			"item_numbers: the first comes back at the top level and the rest in more_products.",
+			"does the arithmetic. Stock is not checked: check_list does that. " + batchNote,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in getVariantsIn) (*mcp.CallToolResult, getVariantsOut, error) {
 		items, err := itemsArg(in.ItemNumber, in.ItemNumbers)
 		if err != nil {
@@ -119,9 +118,8 @@ func registerGetVariants(s *mcp.Server, d *Deps) {
 				return variantsDetail{}, "", err
 			}
 			seen = append(seen, raws)
-			v, s := variantsFrom(item, raws, stores, pref)
-			return v, fmt.Sprintf("%s of item %s sold in person within %.0f km of %s.", plural(len(v.Variants), "size"), item,
-				a.radius, a.place.Label()) + s, nil
+			v, s := variantsFrom(item, raws, a, pref)
+			return v, s, nil
 		})
 		if err != nil {
 			return nil, getVariantsOut{}, err
@@ -131,9 +129,10 @@ func registerGetVariants(s *mcp.Server, d *Deps) {
 	})
 }
 
-// variantsFrom is the sizes among raws sold in person at stores, shortest
-// first, and the summary's lines after its first.
-func variantsFrom(item string, raws []bunnings.Raw, stores []shop.Store, pref *StoreRef) (variantsDetail, string) {
+// variantsFrom is the sizes among raws sold in person at a's stores,
+// shortest first, and their summary.
+func variantsFrom(item string, raws []bunnings.Raw, a *area, pref *StoreRef) (variantsDetail, string) {
+	stores := a.searchStores()
 	out := variantsDetail{ItemNumber: item, Variants: []variant{}}
 	for _, r := range raws {
 		offers := shop.Offers(r, stores)
@@ -168,7 +167,8 @@ func variantsFrom(item string, raws []bunnings.Raw, stores []shop.Store, pref *S
 		}
 		return strings.Compare(a.Name, b.Name)
 	})
-	var summary string
+	summary := fmt.Sprintf("%s of item %s sold in person within %.0f km of %s.", plural(len(out.Variants), "size"), item,
+		a.radius, a.place.Label())
 	if out.NotSoldNearby > 0 {
 		summary += fmt.Sprintf(" %d more not sold nearby.", out.NotSoldNearby)
 	}

@@ -289,7 +289,7 @@ func (d *Deps) findStore(ctx context.Context, a *area, want string) (shop.Store,
 // in one request. Missing items are absent from the map.
 func (d *Deps) itemsAt(ctx context.Context, items []string, stores []shop.Store, region string) (map[string]bunnings.Raw, error) {
 	res, err := d.API.Search(ctx, bunnings.SearchRequest{
-		AQ: shop.ItemsQuery(items), Fields: append(shop.SearchFields(stores, region), "baseproduct", "categories"),
+		AQ: shop.ItemsQuery(items), Fields: append(shop.SearchFields(stores, region), "categories"),
 		Store: stores[0].ID, Region: region, Count: len(items) + 5,
 	})
 	if err != nil {
@@ -354,7 +354,7 @@ func (d *Deps) addAlternatives(ctx context.Context, st shop.Store, lines []shop.
 		}
 		searched++
 		res, err := d.API.Search(ctx, bunnings.SearchRequest{
-			Query: q, AQ: aq, Fields: append(shop.SearchFields([]shop.Store{st}, region), "baseproduct"),
+			Query: q, AQ: aq, Fields: shop.SearchFields([]shop.Store{st}, region),
 			Store: st.ID, Region: region, Count: 5,
 		})
 		if err == nil {

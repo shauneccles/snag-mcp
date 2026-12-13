@@ -98,8 +98,7 @@ func registerGetReviews(s *mcp.Server, d *Deps) {
 			"rating breakdown, then written reviews (rating, title, text, date, helpful votes), most helpful first by default; " +
 			"sort='lowest' surfaces the problems people hit. Questions with their answers come too, though few products have any. " +
 			"Use it when comparing products or when the user asks what people think. Quote reviewers as reviewers, not as fact, " +
-			"and say how many reviews an opinion rests on. Several products (up to 10) go in one call as item_numbers: " +
-			"the first comes back at the top level and the rest in more_products.",
+			"and say how many reviews an opinion rests on. " + batchNote,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getReviewsIn) (*mcp.CallToolResult, getReviewsOut, error) {
 		items, err := itemsArg(in.ItemNumber, in.ItemNumbers)
 		if err != nil {

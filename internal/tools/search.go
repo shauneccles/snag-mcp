@@ -204,6 +204,8 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			"query to list it. When nothing matches every word, the search retries once without the sizes (`dropped_words`: check " +
 			"each name's size, as the size asked for may not be sold). When still nothing matches, `listed_not_nearby` says whether " +
 			"Bunnings lists the words at all; when it lists none, the search retries on most of the words (`matched_any_word`). " +
+			"When every product lacks a word of the query (each one's `lacks_words`, with `partial_matches` set), the note says whether " +
+			"Bunnings names one with every word at all. A pasted Bunnings product link searches for that item. " +
 			"Read the note before rephrasing: it says when the thing is not sold in person nearby, which more searches will not change. " +
 			"Prices differ by store and region, so quote them as 'from $x near you'.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, searchOut, error) {
@@ -250,9 +252,11 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			aq += " AND " + shop.ItemsQuery([]string{linked})
 		}
 		exact := byBarcode || byLink
+		inCategory := ""
 		if in.Category != "" {
-			aq += " AND " + shop.CategoryQuery(in.Category)
+			inCategory = " AND " + shop.CategoryQuery(in.Category)
 		}
+		aq += inCategory
 		search := func(q string) (*bunnings.SearchResult, error) {
 			return d.API.Search(ctx, bunnings.SearchRequest{
 				Query: q, AQ: aq, Fields: fields,
@@ -362,12 +366,8 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 		// all says if more searching could help. Listed but not sold nearby
 		// is the answer.
 		listedCheck := func(words string) {
-			listed := "@isactive==true AND @batchcountry==(AU)"
-			if in.Category != "" {
-				listed += " AND " + shop.CategoryQuery(in.Category)
-			}
 			if r, err := d.API.Search(ctx, bunnings.SearchRequest{
-				Query: words, AQ: listed, Fields: []string{"name"}, Store: stores[0].ID, Region: a.region, Count: 50,
+				Query: words, AQ: shop.ListedQuery + inCategory, Fields: []string{"name"}, Store: stores[0].ID, Region: a.region, Count: 50,
 			}); err == nil {
 				// Partial matches are counted too: only a name with every
 				// word is the thing asked for.
@@ -405,16 +405,17 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 		// product with every word: the M8 rod in another finish, the zinc rod
 		// in another size. Each says what it lacks, and whether Bunnings
 		// lists one with every word at all says if more searching could help.
-		partial := !exact && strings.TrimSpace(query) != "" && len(out.Products) > 0
-		for i := range out.Products {
-			if !exact {
-				out.Products[i].LacksWords = shop.LacksWords(out.Products[i].Name, query)
+		if !exact && strings.TrimSpace(query) != "" && len(out.Products) > 0 {
+			partial := true
+			for i := range out.Products {
+				p := &out.Products[i]
+				p.LacksWords = shop.LacksWords(p.Name, query)
+				partial = partial && len(p.LacksWords) > 0
 			}
-			partial = partial && len(out.Products[i].LacksWords) > 0
-		}
-		if partial && len(out.DroppedWords) == 0 && !out.MatchedAnyWord && len(out.BrandsMatched) == 0 {
-			out.PartialMatches = true
-			listedCheck(query)
+			if partial && len(out.DroppedWords) == 0 && !out.MatchedAnyWord && len(out.BrandsMatched) == 0 {
+				out.PartialMatches = true
+				listedCheck(query)
+			}
 		}
 
 		summary := fmt.Sprintf("%s for %q sold in person within %.0f km of %s (%s checked).",
@@ -446,10 +447,8 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 				strings.Join(out.BrandsMatched, ", "))
 			summary += " " + out.Note + brandLine(out)
 		case len(out.Products) == 0 && out.ListedNotNearby != nil && *out.ListedNotNearby > 0:
-			out.Note = fmt.Sprintf("Bunnings lists %s named with these words (listed_examples), but none is sold in person within "+
-				"%.0f km: they are online, marketplace or other regions only. More searches for the same name will not change that. "+
-				"Tell the user, or look for something else that does the job in the categories of a broader search; ask before "+
-				"widening radius_km.", plural(*out.ListedNotNearby, "product"), a.radius)
+			out.Note = listedNotNearby(out, rest, a.radius) + "Tell the user, or look for something else that does the job in the " +
+				"categories of a broader search; ask before widening radius_km."
 			summary += " " + out.Note + "\nListed: " + strings.Join(out.ListedExamples, "; ")
 		case len(out.Products) == 0 && out.ListedNotNearby != nil:
 			out.Note = "Bunnings lists nothing named with these words, even without the sizes. Check the spelling, or search a " +
@@ -463,9 +462,8 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 				"the size asked for may not be sold nearby, so offer the nearest and say so.", strings.Join(out.DroppedWords, " "))
 			summary += " " + out.Note
 		case out.PartialMatches && out.ListedNotNearby != nil && *out.ListedNotNearby > 0:
-			out.Note = fmt.Sprintf("Each of these lacks a word of the query (lacks_words). Bunnings lists %s named with every word "+
-				"(listed_examples), but none is sold in person within %.0f km. More searches for the same name will not change "+
-				"that: offer one of these only where what it lacks does not matter to the job, saying what it lacks, or tell the user.", plural(*out.ListedNotNearby, "product"), a.radius)
+			out.Note = "Each of these lacks a word of the query (lacks_words). " + listedNotNearby(out, query, a.radius) +
+				"Offer one of these only where what it lacks does not matter to the job, saying what it lacks, or tell the user."
 			summary += " " + out.Note + "\nListed: " + strings.Join(out.ListedExamples, "; ")
 		case out.PartialMatches:
 			out.Note = "Each of these lacks a word of the query (lacks_words), and Bunnings lists nothing named with every word. " +
@@ -610,4 +608,13 @@ func categoryLine(cs []shop.Category) string {
 		parts[i] = fmt.Sprintf("%s (%d, %s)", c.Name, c.Count, c.ID)
 	}
 	return strings.Join(parts, "; ")
+}
+
+// listedNotNearby says that Bunnings lists products named with every one of
+// words, none of them sold in person nearby, and that searching again will
+// not change it.
+func listedNotNearby(out searchOut, words string, radius float64) string {
+	return fmt.Sprintf("Bunnings lists %s named with every word of %q (listed_examples), but none is sold in person within "+
+		"%.0f km: they are online, marketplace or other regions only. More searches for the same name will not change that. ",
+		plural(*out.ListedNotNearby, "product"), words, radius)
 }
