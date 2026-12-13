@@ -73,3 +73,24 @@ func bvFake(t *testing.T, reviews func(item, sort string) string) *bunnings.Clie
 	api.BVConfigURL, api.BVBaseURL = srv.URL+"/config.js", srv.URL+"/data"
 	return api
 }
+
+// A share of recommenders is given only when enough answered: one "no" among
+// 49 reviews averaging 4.7 read as "0% would recommend".
+func TestReviewsRecommendShare(t *testing.T) {
+	rec, not := 0, 1
+	api := bvFake(t, func(item, _ string) string {
+		return fmt.Sprintf(`{"Results":[{"Rating":5,"Title":"Good","ReviewText":"Works"}],
+			"Includes":{"Products":{"%s":{"ReviewStatistics":{"TotalReviewCount":49,"AverageOverallRating":4.73,
+			"RecommendedCount":%d,"NotRecommendedCount":%d}}}}}`, item, rec, not)
+	})
+	cs := sessionFor(t, api)
+	out, text := call[getReviewsOut](t, cs, "get_reviews", map[string]any{"item_number": "9300002"})
+	if out.RecommendedPct != nil || out.RecommendAnswered != 1 || !strings.Contains(text, "0 of 1 who answered would recommend") {
+		t.Errorf("one answer: pct %v, answered %d, %q", out.RecommendedPct, out.RecommendAnswered, text)
+	}
+	rec, not = 30, 10
+	out, text = call[getReviewsOut](t, cs, "get_reviews", map[string]any{"item_number": "9300003"})
+	if out.RecommendedPct == nil || *out.RecommendedPct != 75 || !strings.Contains(text, "75% of 40 who answered would recommend") {
+		t.Errorf("forty answers: pct %v, %q", out.RecommendedPct, text)
+	}
+}

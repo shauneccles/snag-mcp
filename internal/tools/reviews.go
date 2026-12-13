@@ -58,21 +58,29 @@ type questionOut struct {
 	Answers  []answerOut `json:"answers"`
 }
 
+// minRecommendAnswers is the fewest answers a share is given for: one "no"
+// among 49 reviews averaging 4.7 is not "0% would recommend".
+const minRecommendAnswers = 10
+
 type reviewsDetail struct {
 	ItemNumber string `json:"item_number"`
 	// ReviewCount and AverageRating cover every review, including ratings
 	// given without text, which are not listed.
-	ReviewCount     int            `json:"review_count"`
-	AverageRating   *float64       `json:"average_rating,omitempty"`
-	Distribution    map[string]int `json:"rating_distribution,omitempty"`
-	RecommendedPct  *int           `json:"recommended_percent,omitempty"`
-	Sort            string         `json:"sort"`
-	Reviews         []reviewOut    `json:"reviews"`
-	QuestionCount   int            `json:"question_count"`
-	Questions       []questionOut  `json:"questions"`
-	Source          string         `json:"source"`
-	Note            string         `json:"note,omitempty"`
-	QuestionsFailed string         `json:"questions_error,omitempty"`
+	ReviewCount   int            `json:"review_count"`
+	AverageRating *float64       `json:"average_rating,omitempty"`
+	Distribution  map[string]int `json:"rating_distribution,omitempty"`
+	// RecommendAnswered is how many reviewers answered whether they would
+	// recommend it, often a few of many; RecommendedPct is their share who
+	// would, given only when at least minRecommendAnswers answered.
+	RecommendAnswered int           `json:"recommend_answered,omitempty"`
+	RecommendedPct    *int          `json:"recommended_percent,omitempty"`
+	Sort              string        `json:"sort"`
+	Reviews           []reviewOut   `json:"reviews"`
+	QuestionCount     int           `json:"question_count"`
+	Questions         []questionOut `json:"questions"`
+	Source            string        `json:"source"`
+	Note              string        `json:"note,omitempty"`
+	QuestionsFailed   string        `json:"questions_error,omitempty"`
 }
 
 // getReviewsOut is the first product's reviews, and the others after them.
@@ -149,7 +157,8 @@ func (d *Deps) reviewsDetail(ctx context.Context, item string, sort bunnings.Rev
 		for stars, n := range stats.Distribution {
 			out.Distribution[fmt.Sprintf("%d_star", stars)] = n
 		}
-		if stats.RecommendOf > 0 {
+		out.RecommendAnswered = stats.RecommendOf
+		if stats.RecommendOf >= minRecommendAnswers {
 			pct := int(math.Round(100 * float64(stats.Recommended) / float64(stats.RecommendOf)))
 			out.RecommendedPct = &pct
 		}
@@ -190,8 +199,11 @@ func (d *Deps) reviewsDetail(ctx context.Context, item string, sort bunnings.Rev
 		fmt.Fprintf(&b, "%s: no reviews.", item)
 	default:
 		fmt.Fprintf(&b, "%s: %.1f/5 from %s", item, *out.AverageRating, plural(stats.Count, "review"))
-		if out.RecommendedPct != nil {
-			fmt.Fprintf(&b, ", %d%% would recommend", *out.RecommendedPct)
+		switch {
+		case out.RecommendedPct != nil:
+			fmt.Fprintf(&b, ", %d%% of %d who answered would recommend", *out.RecommendedPct, stats.RecommendOf)
+		case stats.RecommendOf > 0:
+			fmt.Fprintf(&b, ", %d of %d who answered would recommend", stats.Recommended, stats.RecommendOf)
 		}
 		fmt.Fprintf(&b, ". Showing %d written", len(out.Reviews))
 		if note == "" || sort != bunnings.SortHelpful {
