@@ -90,11 +90,14 @@ func registerSetLocation(s *mcp.Server, d *Deps) {
 // ---------- search_products ----------
 
 type searchIn struct {
-	Query    string  `json:"query" jsonschema:"What to look for, in shop words: 'masonry drill bit 10mm', '90x45 treated pine', 'decking screws'; or a barcode (12-14 digits) scanned from a product the user has"`
-	Location string  `json:"location,omitempty" jsonschema:"Postcode or suburb for this search only. Omit to use the saved location."`
-	RadiusKM float64 `json:"radius_km,omitempty" jsonschema:"How far to look for stores, in km. Default 50. Widen only after asking the user."`
-	Limit    int     `json:"limit,omitempty" jsonschema:"Maximum products to return. Default 10, at most 25."`
-	Brand    string  `json:"brand,omitempty" jsonschema:"Only this brand, as the user says it: 'smartex', 'SharkBite', 'full boar'. Use it whenever the user names a brand or a fitting system (push-fit systems do not mix). Matched to Bunnings' spelling; the brand need not be repeated in query."`
+	Query     string  `json:"query" jsonschema:"What to look for, in shop words: 'masonry drill bit 10mm', '90x45 treated pine', 'decking screws'; or a barcode (12-14 digits) scanned from a product the user has"`
+	Location  string  `json:"location,omitempty" jsonschema:"Postcode or suburb for this search only. Omit to use the saved location."`
+	RadiusKM  float64 `json:"radius_km,omitempty" jsonschema:"How far to look for stores, in km. Default 50. Widen only after asking the user."`
+	Limit     int     `json:"limit,omitempty" jsonschema:"Maximum products to return. Default 10, at most 25."`
+	Brand     string  `json:"brand,omitempty" jsonschema:"Only this brand, as the user says it: 'smartex', 'SharkBite', 'full boar'. Use it whenever the user names a brand or a fitting system (push-fit systems do not mix). Matched to Bunnings' spelling; the brand need not be repeated in query."`
+	Treatment string  `json:"treatment,omitempty" jsonschema:"Timber only: 'untreated', a hazard level ('H2', 'H3', 'H4', 'H5') or a preservative ('CCA', 'Micropro', 'Tanalith E')"`
+	Grade     string  `json:"grade,omitempty" jsonschema:"Timber only: structural grade, e.g. 'MGP10', 'MGP12', 'F7', 'F17'"`
+	Species   string  `json:"species,omitempty" jsonschema:"Timber only: species, e.g. 'pine', 'merbau', 'spotted gum'"`
 }
 
 type storePrice struct {
@@ -129,7 +132,9 @@ type productHit struct {
 	RatingCount    int         `json:"rating_count,omitempty"`
 	UnitPrice      *unitPrice  `json:"unit_price,omitempty"`
 	Promotion      *promotion  `json:"promotion,omitempty"`
-	URL            string      `json:"url"`
+	// Timber is the treatment, grade, species and uses, as published.
+	Timber *shop.Timber `json:"timber,omitempty"`
+	URL    string       `json:"url"`
 }
 
 type searchOut struct {
@@ -151,6 +156,10 @@ type searchOut struct {
 	// PreferredStore is the user's saved store, when the search is for the
 	// saved location.
 	PreferredStore *StoreRef `json:"preferred_store,omitempty"`
+	// FiltersMatched are the published values each timber filter matched;
+	// FilterValues, when one matched none, are the values sold nearby.
+	FiltersMatched map[string][]string              `json:"filters_matched,omitempty"`
+	FilterValues   map[string][]bunnings.FacetValue `json:"filter_values,omitempty"`
 	// Barcode is set when the query was a barcode, which was looked up as one.
 	Barcode string `json:"barcode,omitempty"`
 	Note    string `json:"note,omitempty"`
@@ -171,6 +180,10 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			"A query of 12-14 digits is read as a barcode (from a phone scan of a product the user has) and finds that product. " +
 			"Pass `brand` when the user names a brand or system; if it matches nothing, the result lists near spellings and the " +
 			"brands that do match the query, so you can correct it or tell the user. " +
+			"For timber, `treatment`, `grade` and `species` filter on Bunnings' own timber fields, and each hit's `timber` " +
+			"gives them as published. Treatment names vary: a product naming only its preservative ('Tanalith E') is not " +
+			"matched by a hazard level, so when an H-level search finds little, try the preservative too and check the product. " +
+			"A filter matching nothing lists the values sold nearby in filter_values. " +
 			"Prices differ by store and region, so quote them as 'from $x near you'.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, searchOut, error) {
 		if strings.TrimSpace(in.Query) == "" {
@@ -238,6 +251,35 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			query = shop.StripBrand(query, append([]string{in.Brand}, matched...)...)
 		}
 
+		wants := map[string]string{"treatment": in.Treatment, "grade": in.Grade, "species": in.Species}
+		for _, f := range shop.TimberAttrs {
+			want := strings.TrimSpace(wants[f.Arg])
+			if want == "" {
+				continue
+			}
+			vals, err := d.facetNear(ctx, "@"+f.Field, 500, stores, a.region)
+			if err != nil {
+				return nil, searchOut{}, err
+			}
+			matched := shop.MatchAttr(want, facetNames(vals))
+			if len(matched) == 0 {
+				near := vals[:min(20, len(vals))]
+				out.FilterValues = map[string][]bunnings.FacetValue{f.Arg: near}
+				out.Note = fmt.Sprintf("No timber sold in person within %.0f km has a %s like %q. filter_values lists the %s values "+
+					"that are sold nearby; retry with one, or without the filter.", a.radius, f.Arg, want, f.Arg)
+				summary := out.Note
+				if len(near) > 0 {
+					summary += "\nValues nearby: " + facetList(near)
+				}
+				return textAndJSON(summary, out), out, nil
+			}
+			if out.FiltersMatched == nil {
+				out.FiltersMatched = map[string][]string{}
+			}
+			out.FiltersMatched[f.Arg] = matched
+			aq += " AND " + shop.AttrQuery(f.Field, matched)
+		}
+
 		res, err := search(query)
 		if err != nil {
 			return nil, searchOut{}, err
@@ -277,6 +319,11 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 		if len(out.BrandsMatched) > 0 {
 			summary += " Brand: " + strings.Join(out.BrandsMatched, ", ") + "."
 		}
+		for _, f := range shop.TimberAttrs {
+			if m := out.FiltersMatched[f.Arg]; len(m) > 0 {
+				summary += fmt.Sprintf(" %s: %s.", strings.ToUpper(f.Arg[:1])+f.Arg[1:], strings.Join(m, ", "))
+			}
+		}
 		if pref != nil {
 			summary += " The user's store is " + pref.Name + "."
 		}
@@ -305,6 +352,17 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 				summary += fmt.Sprintf("; $%.2f at %s", p.PreferredStore.Price, p.PreferredStore.Name)
 			case pref != nil:
 				summary += "; not at " + pref.Name
+			}
+			if t := p.Timber; t != nil {
+				var ts []string
+				for _, s := range []string{t.Treatment, t.Grade} {
+					if s != "" {
+						ts = append(ts, s)
+					}
+				}
+				if len(ts) > 0 {
+					summary += " [" + strings.Join(ts, ", ") + "]"
+				}
 			}
 		}
 		return textAndJSON(summary, out), out, nil
@@ -335,6 +393,7 @@ func hit(r bunnings.Raw, offers []shop.Offer, pref *StoreRef) productHit {
 		}
 	}
 	h.UnitPrice = unitPriceOf(r, offers[0])
+	h.Timber = shop.TimberOf(r)
 	if c := r.Str("promotionalcampaign"); c != "" {
 		h.Promotion = &promotion{Campaign: c, Ends: r.Str("promotionalcampaignend")}
 	}
@@ -368,11 +427,26 @@ func brandLine(out searchOut) string {
 		s += "\nDid you mean: " + strings.Join(out.BrandSuggestions, ", ")
 	}
 	if len(out.BrandsForQuery) > 0 {
-		var bs []string
-		for _, b := range out.BrandsForQuery {
-			bs = append(bs, fmt.Sprintf("%s (%d)", b.Value, b.Count))
-		}
-		s += "\nBrands matching the query nearby: " + strings.Join(bs, ", ")
+		s += "\nBrands matching the query nearby: " + facetList(out.BrandsForQuery)
 	}
 	return s
+}
+
+// facetNames are a facet's values without their counts.
+func facetNames(vals []bunnings.FacetValue) []string {
+	out := make([]string, len(vals))
+	for i, v := range vals {
+		out[i] = v.Value
+	}
+	return out
+}
+
+// facetList is a facet's values with their counts, for a summary:
+// "H3 (12), H4 (7)".
+func facetList(vals []bunnings.FacetValue) string {
+	s := make([]string, len(vals))
+	for i, v := range vals {
+		s[i] = fmt.Sprintf("%s (%d)", v.Value, v.Count)
+	}
+	return strings.Join(s, ", ")
 }
