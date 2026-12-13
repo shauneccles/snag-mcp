@@ -100,16 +100,32 @@ func named(name, w string) bool {
 }
 
 // LacksWords is the words of query that name does not contain, each once, in
-// the query's order and case.
+// the query's order and case. A name with an equivalent of a query word holds
+// it ("nyloc" in "Nylon Lock Nut"), and filler words such as "and" are not
+// needed.
 func LacksWords(name, query string) []string {
 	name = dimension.ReplaceAllString(strings.ToLower(name), "${1}x${2}")
+	ws := strings.Fields(query)
 	var lacks []string
-	for _, w := range strings.Fields(query) {
-		if lw := strings.ToLower(w); !named(name, lw) && !slices.ContainsFunc(lacks, func(l string) bool {
-			return strings.EqualFold(l, w)
-		}) {
+	lack := func(w string) {
+		if !slices.ContainsFunc(lacks, func(l string) bool { return strings.EqualFold(l, w) }) {
 			lacks = append(lacks, w)
 		}
+	}
+	for i := 0; i < len(ws); {
+		if g, n := equivalentAt(ws, i); n > 0 {
+			if !slices.ContainsFunc(g, func(f string) bool { return namedForm(name, f) }) {
+				for _, w := range ws[i : i+n] {
+					lack(w)
+				}
+			}
+			i += n
+			continue
+		}
+		if lw := strings.ToLower(ws[i]); !named(name, lw) && !slices.Contains(fillerWords, lw) {
+			lack(ws[i])
+		}
+		i++
 	}
 	return lacks
 }

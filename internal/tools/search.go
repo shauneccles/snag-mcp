@@ -259,7 +259,7 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 		aq += inCategory
 		search := func(q string) (*bunnings.SearchResult, error) {
 			return d.API.Search(ctx, bunnings.SearchRequest{
-				Query: q, AQ: aq, Fields: fields,
+				Query: shop.WithEquivalents(q), AQ: aq, Fields: fields,
 				Store: stores[0].ID, Region: a.region,
 				// Over-fetch: the server-side filter is a first cut, and
 				// anything failing the full rule here is dropped.
@@ -367,7 +367,7 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 		// is the answer.
 		listedCheck := func(words string) {
 			if r, err := d.API.Search(ctx, bunnings.SearchRequest{
-				Query: words, AQ: shop.ListedQuery + inCategory, Fields: []string{"name"}, Store: stores[0].ID, Region: a.region, Count: 50,
+				Query: shop.WithEquivalents(words), AQ: shop.ListedQuery + inCategory, Fields: []string{"name"}, Store: stores[0].ID, Region: a.region, Count: 50,
 			}); err == nil {
 				// Partial matches are counted too: only a name with every
 				// word is the thing asked for.
