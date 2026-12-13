@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -12,8 +11,6 @@ import (
 	"github.com/kensantoso/snag-mcp/internal/shop"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
-
-var baseProductRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
 
 // variantsOf finds every item Bunnings sells as a size of the same product
 // as item (each length of one timber profile, each volume of one paint), with
@@ -31,8 +28,8 @@ func (d *Deps) variantsOf(ctx context.Context, item string, stores []shop.Store,
 		return nil, errNoProduct(item)
 	}
 	aq := shop.ItemsQuery([]string{item})
-	if base := res.Results[0].Str("baseproduct"); baseProductRE.MatchString(base) {
-		aq = fmt.Sprintf("@baseproduct==(%q)", base)
+	if q, ok := shop.BaseProductQuery(res.Results[0].Str("baseproduct")); ok {
+		aq = q
 	}
 	res, err = d.API.Search(ctx, bunnings.SearchRequest{
 		AQ: aq, Fields: append(shop.SearchFields(stores, region), "baseproduct"),

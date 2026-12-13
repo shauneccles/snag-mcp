@@ -68,6 +68,9 @@ func registerCheckList(s *mcp.Server, d *Deps) {
 			"Line status is a machine name: in_stock, short (fewer than wanted), out_of_stock, special_order, stock_unknown, " +
 			"not_sold_here, marketplace, inactive, not_found, and lookup_failed when the check itself failed (its `problem` says why; " +
 			"that is not the store's answer, so check again later). Stock is an exact count at the time checked. " +
+			"In a pick list, a line the store cannot fill (out_of_stock, short, not_sold_here) has `alternatives`: what that store " +
+			"lists in stock instead, either the same product in another size (other_size) or something alike in the same category " +
+			"(similar), with its price there. They are suggestions to put to the user, not checked counts: check_list the one chosen. " +
 			"Both include a load summary from published figures only: the longest item, total known weight, and items whose " +
 			"weight or size is unknown (never estimate these; say so). Rough vehicle rules of thumb to advise from, stated as approximate: " +
 			"up to ~1.2 m fits most hatches and sedans with seats folded; ~1.2-2.0 m needs a wagon or SUV with seats down; " +
@@ -131,6 +134,7 @@ func registerCheckList(s *mcp.Server, d *Deps) {
 				}()
 			}
 			lines := d.storeLines(ctx, st, wants, raws)
+			d.addAlternatives(ctx, st, lines, raws, a.region)
 			shop.SortPickList(lines)
 			var img []byte
 			var walk *storemap.Walk
@@ -285,7 +289,7 @@ func (d *Deps) findStore(ctx context.Context, a *area, want string) (shop.Store,
 // in one request. Missing items are absent from the map.
 func (d *Deps) itemsAt(ctx context.Context, items []string, stores []shop.Store, region string) (map[string]bunnings.Raw, error) {
 	res, err := d.API.Search(ctx, bunnings.SearchRequest{
-		AQ: shop.ItemsQuery(items), Fields: shop.SearchFields(stores, region),
+		AQ: shop.ItemsQuery(items), Fields: append(shop.SearchFields(stores, region), "baseproduct", "categories"),
 		Store: stores[0].ID, Region: region, Count: len(items) + 5,
 	})
 	if err != nil {
@@ -327,6 +331,36 @@ func (d *Deps) storeLines(ctx context.Context, st shop.Store, wants []listItem, 
 	}
 	wg.Wait()
 	return lines
+}
+
+// maxAlternativeLines bounds the searches for stand-ins: one per line the
+// store cannot fill, for this many lines at most.
+const maxAlternativeLines = 5
+
+// addAlternatives finds what the store has in stock instead of each line it
+// cannot fill (out of stock, short, or not sold there): the same product in
+// another size, or something alike in the same category. A search that fails
+// leaves that line without alternatives; it is a suggestion, not a check.
+func (d *Deps) addAlternatives(ctx context.Context, st shop.Store, lines []shop.Line, raws map[string]bunnings.Raw, region string) {
+	searched := 0
+	for i := range lines {
+		r := raws[lines[i].ItemNumber]
+		if searched == maxAlternativeLines || r == nil || !shop.NeedsAlternative(lines[i].Status) {
+			continue
+		}
+		q, aq, ok := shop.AlternativesQuery(r, st)
+		if !ok {
+			continue
+		}
+		searched++
+		res, err := d.API.Search(ctx, bunnings.SearchRequest{
+			Query: q, AQ: aq, Fields: append(shop.SearchFields([]shop.Store{st}, region), "baseproduct"),
+			Store: st.ID, Region: region, Count: 5,
+		})
+		if err == nil {
+			lines[i].Alternatives = shop.Alternatives(res.Results, r, st, 3)
+		}
+	}
 }
 
 // soldSomewhere keeps the list items at least one of the stores sells, which
@@ -476,6 +510,9 @@ func pickSummary(pl *pickList, l shop.Load, w *storemap.Walk, m *storemap.Map, m
 		}
 		if x.Stock != nil {
 			fmt.Fprintf(&b, ", stock %d", *x.Stock)
+		}
+		for _, alt := range x.Alternatives {
+			fmt.Fprintf(&b, "\n   instead (%s): %s %s, $%.2f", strings.ReplaceAll(alt.Why, "_", " "), alt.ItemNumber, alt.Name, *alt.Price)
 		}
 	}
 	finish()

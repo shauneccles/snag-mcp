@@ -86,6 +86,9 @@ type Line struct {
 	// Problem says which lookup failed and why: the stock (status
 	// lookup_failed) or the aisle and bay.
 	Problem string `json:"problem,omitempty"`
+	// Alternatives are what the store has in stock instead, when it cannot
+	// fill the line.
+	Alternatives []Alternative `json:"alternatives,omitempty"`
 }
 
 // MakeLine decides the status of one item at one store.
