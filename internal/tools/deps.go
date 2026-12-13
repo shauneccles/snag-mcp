@@ -215,8 +215,12 @@ func itemArg(s string) (string, error) {
 }
 
 // errNoProduct says an item number is not in the range at all.
-func errNoProduct(item string) error {
-	return fmt.Errorf("no Bunnings product %s in the Australian range; check the item number with search_products", item)
+func errNoProduct(item string) error { return noProductError{item} }
+
+type noProductError struct{ item string }
+
+func (e noProductError) Error() string {
+	return fmt.Sprintf("no Bunnings product %s in the Australian range; check the item number with search_products", e.item)
 }
 
 var errNoLocation = errors.New("the user's location is not set. Ask them for their postcode or suburb " +

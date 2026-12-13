@@ -19,27 +19,16 @@ import (
 // date has no date, not 0001-01-01.
 func TestReviewsSyndicatedAreRequestedNewestFirst(t *testing.T) {
 	var sorts []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/config.js":
-			fmt.Fprint(w, `{"mprAPIKey":"KEY0123456789abcdefghij"}`)
-		case "/data/reviews.json":
-			sort := r.URL.Query().Get("Sort")
-			sorts = append(sorts, sort)
-			date := `"2026-10-08T01:00:00.000+00:00"`
-			if strings.HasPrefix(sort, "SubmissionTime") {
-				date = `null`
-			}
-			fmt.Fprintf(w, `{"Results":[{"Rating":5,"Title":"Good","ReviewText":"Works","SubmissionTime":%s,
-				"TotalPositiveFeedbackCount":0,"IsSyndicated":true,"SyndicationSource":{"Name":"Example Maker"}}],
-				"Includes":{"Products":{"9300002":{"ReviewStatistics":{"TotalReviewCount":3339,"AverageOverallRating":4.6}}}}}`, date)
-		case "/data/questions.json":
-			fmt.Fprint(w, `{"TotalResults":0,"Results":[]}`)
+	api := bvFake(t, func(item, sort string) string {
+		sorts = append(sorts, sort)
+		date := `"2026-10-08T01:00:00.000+00:00"`
+		if strings.HasPrefix(sort, "SubmissionTime") {
+			date = `null`
 		}
-	}))
-	defer srv.Close()
-	api := bunnings.New(2)
-	api.BVConfigURL, api.BVBaseURL = srv.URL+"/config.js", srv.URL+"/data"
+		return fmt.Sprintf(`{"Results":[{"Rating":5,"Title":"Good","ReviewText":"Works","SubmissionTime":%s,
+			"TotalPositiveFeedbackCount":0,"IsSyndicated":true,"SyndicationSource":{"Name":"Example Maker"}}],
+			"Includes":{"Products":{"9300002":{"ReviewStatistics":{"TotalReviewCount":3339,"AverageOverallRating":4.6}}}}}`, date)
+	})
 	cs := sessionFor(t, api)
 
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_reviews", Arguments: map[string]any{"item_number": "9300002"}})
@@ -62,4 +51,25 @@ func TestReviewsSyndicatedAreRequestedNewestFirst(t *testing.T) {
 	if strings.Contains(string(res.Content[1].(*mcp.TextContent).Text), `"date"`) {
 		t.Error("an absent date is in the JSON")
 	}
+}
+
+// bvFake serves Bazaarvoice's widget config, the reviews body that reviews
+// gives for the item and sort asked for, and no questions, and returns a
+// client that reads it.
+func bvFake(t *testing.T, reviews func(item, sort string) string) *bunnings.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/config.js":
+			fmt.Fprintf(w, `{"mprAPIKey":"%s"}`, strings.Repeat("x", 24)) // any 20+ letters
+		case "/data/reviews.json":
+			fmt.Fprint(w, reviews(strings.TrimPrefix(r.URL.Query()["Filter"][0], "ProductId:"), r.URL.Query().Get("Sort")))
+		case "/data/questions.json":
+			fmt.Fprint(w, `{"TotalResults":0,"Results":[]}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	api := bunnings.New(2)
+	api.BVConfigURL, api.BVBaseURL = srv.URL+"/config.js", srv.URL+"/data"
+	return api
 }

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/kensantoso/snag-mcp/internal/bunnings"
@@ -11,9 +12,10 @@ import (
 )
 
 type getProductIn struct {
-	ItemNumber string  `json:"item_number" jsonschema:"Bunnings item number from search_products, e.g. '0563516'. Keep leading zeros."`
-	Location   string  `json:"location,omitempty" jsonschema:"Postcode or suburb for this call only. Omit to use the saved location."`
-	RadiusKM   float64 `json:"radius_km,omitempty" jsonschema:"How far to look for a store that sells it, in km. Default 50."`
+	ItemNumber  string   `json:"item_number,omitempty" jsonschema:"Bunnings item number from search_products, e.g. '0563516'. Keep leading zeros."`
+	ItemNumbers []string `json:"item_numbers,omitempty" jsonschema:"Up to 10 item numbers to look up in one call, instead of one call each: for comparing products, or the weights and sizes of a list."`
+	Location    string   `json:"location,omitempty" jsonschema:"Postcode or suburb for this call only. Omit to use the saved location."`
+	RadiusKM    float64  `json:"radius_km,omitempty" jsonschema:"How far to look for a store that sells it, in km. Default 50."`
 }
 
 type nearbyPrice struct {
@@ -30,7 +32,7 @@ type nearbyPrice struct {
 	PriceMax  float64     `json:"price_max,omitempty"`
 }
 
-type getProductOut struct {
+type productDetail struct {
 	ItemNumber  string      `json:"item_number"`
 	Name        string      `json:"name"`
 	Brand       string      `json:"brand,omitempty"`
@@ -55,12 +57,20 @@ type getProductOut struct {
 	Note              string                  `json:"note,omitempty"`
 }
 
+// getProductOut is the first product asked for, and the others after it.
+type getProductOut struct {
+	productDetail
+	MoreProducts []productDetail `json:"more_products,omitempty"`
+	// NotFound are item numbers asked for together that are not in the range.
+	NotFound []string `json:"not_found,omitempty"`
+}
+
 func registerGetProduct(s *mcp.Server, d *Deps) {
 	addTool(s, &mcp.Tool{
 		Name:        "get_product",
 		Title:       "Product details",
 		Annotations: lookup(),
-		Description: "Details of one product for comparing options: description, key selling points, specs, rating, " +
+		Description: "Details of a product for comparing options: description, key selling points, specs, rating, " +
 			"package dimensions (mm) and weight, downloadable documents (installation guides, specifications, safety data sheets, " +
 			"manuals: PDF links), and the price at the nearest store that sells it in person and at the user's saved preferred store. " +
 			"For plumbing and other fittings, connection_details gathers everything Bunnings states about thread type, gender, " +
@@ -69,9 +79,10 @@ func registerGetProduct(s *mcp.Server, d *Deps) {
 			"Push-fit systems (SmarteX, SharkBite, ...) do not mix: check the brand and compatible pipe. " +
 			"weight_kg is null and packages empty when Bunnings does not publish them: say unknown, do not estimate. " +
 			"Reviews are a separate tool, get_reviews. " +
-			"If availability.sold_nearby is false, do not suggest the product to the user.",
+			"If availability.sold_nearby is false, do not suggest the product to the user. " +
+			"Several products (up to 10) go in one call as item_numbers: the first comes back at the top level and the rest in more_products.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in getProductIn) (*mcp.CallToolResult, getProductOut, error) {
-		item, err := itemArg(in.ItemNumber)
+		items, err := itemsArg(in.ItemNumber, in.ItemNumbers)
 		if err != nil {
 			return nil, getProductOut{}, err
 		}
@@ -79,100 +90,114 @@ func registerGetProduct(s *mcp.Server, d *Deps) {
 		if err != nil {
 			return nil, getProductOut{}, err
 		}
+		// One search prices every item at the nearby stores.
 		var res *bunnings.SearchResult
 		if len(a.stores) > 0 {
 			stores := a.searchStores()
 			res, err = d.API.Search(ctx, bunnings.SearchRequest{
-				AQ: shop.ItemsQuery([]string{item}), Fields: shop.SearchFields(stores, a.region),
-				Store: stores[0].ID, Region: a.region, Count: 1,
+				AQ: shop.ItemsQuery(items), Fields: shop.SearchFields(stores, a.region),
+				Store: stores[0].ID, Region: a.region, Count: len(items),
 			})
 			if err != nil {
 				return nil, getProductOut{}, err
 			}
-			if len(res.Results) == 0 {
-				return nil, getProductOut{}, errNoProduct(item)
-			}
 		}
-		store := ""
-		if len(a.stores) > 0 {
-			store = a.stores[0].ID
-		}
-		p, err := d.product(ctx, item, store)
+		first, more, notFound, summary, err := batch(items, func(item string) (productDetail, string, error) {
+			return d.productDetail(ctx, item, a, res, in.Location)
+		})
 		if err != nil {
 			return nil, getProductOut{}, err
 		}
-		out := getProductOut{
-			ItemNumber: item, Name: strings.TrimSpace(p.Name), Brand: p.Brand.Name,
-			Description: strings.TrimSpace(p.Feature.Description), KeyPoints: p.Feature.Pointers,
-			RatingCount: p.Reviews, WeightKG: shop.ParseWeightKG(p.Weight),
-			Packages: packagesOf(p), SpecialOrder: p.IsSpecial, Coverage: a.cov,
-		}
-		if out.Packages == nil {
-			out.Packages = []shop.Package{}
-		}
-		if p.Reviews > 0 {
-			r := round2(p.Rating)
-			out.Rating = &r
-		}
-		out.Specs = shop.Specs(p)
-		out.ConnectionDetails = shop.ConnectionDetails(out.Name, out.KeyPoints, out.Description, out.Specs)
-		if len(out.ConnectionDetails) == 0 {
-			out.ConnectionNote = "Bunnings publishes nothing about how this connects (thread, gender, size or fitting system)."
-		} else {
-			out.ConnectionNote = "Quoted as published. Sizes carry no unit or thread standard unless the text states one; " +
-				"anything not stated here (e.g. thread type or gender) is not published."
-		}
-		out.Documents = shop.Documents(p)
-		if len(out.Documents) == 0 {
-			out.DocumentsNote = "Bunnings publishes no documents for this product."
-		}
-
-		out.Availability = nearbyPrice{Reason: "not_sold_nearby"}
-		if res != nil {
-			stores := a.searchStores()
-			out.Coverage.StoresCovered = len(stores)
-			out.Availability = availability(res, item, stores, &out, d.preferredFor(in.Location))
-		} else {
-			out.Note = a.cov.Note
-		}
-
-		summary := fmt.Sprintf("%s %s.", item, out.Name)
-		if av := out.Availability; av.SoldNearby {
-			switch pref := d.preferredFor(in.Location); {
-			case av.Preferred != nil:
-				summary += fmt.Sprintf(" $%.2f at the user's store, %s (%.1f km);", av.Preferred.Price, av.Preferred.Name, av.Preferred.DistanceKM)
-			case pref != nil:
-				summary += fmt.Sprintf(" Not sold at the user's store, %s; $%.2f at %s (%.1f km);", pref.Name, av.Nearest.Price, av.Nearest.Name, av.Nearest.DistanceKM)
-			default:
-				summary += fmt.Sprintf(" $%.2f at %s (%.1f km);", av.Nearest.Price, av.Nearest.Name, av.Nearest.DistanceKM)
-			}
-			summary += fmt.Sprintf(" sold at %s within %.0f km of %s.", plural(av.StoresSelling, "store"), a.radius, a.place.Label())
-		} else {
-			summary += fmt.Sprintf(" Not available in person within %.0f km of %s (%s). Do not suggest it.", a.radius, a.place.Label(), av.Reason)
-		}
-		if out.SpecialOrder {
-			summary += " Special order: ordered in store, not taken off the shelf."
-		}
-		if out.WeightKG == nil {
-			summary += " Weight not published."
-		}
-		if len(out.Documents) == 0 {
-			summary += " No documents published."
-		} else {
-			var ds []string
-			for _, d := range out.Documents {
-				ds = append(ds, d.Type)
-			}
-			summary += " Documents: " + strings.Join(ds, ", ") + "."
-		}
-		if len(out.ConnectionDetails) == 0 {
-			summary += " No connection details published."
-		}
+		out := getProductOut{productDetail: first, MoreProducts: more, NotFound: notFound}
 		return textAndJSON(summary, out), out, nil
 	})
 }
 
-func availability(res *bunnings.SearchResult, item string, stores []shop.Store, out *getProductOut, pref *StoreRef) nearbyPrice {
+// productDetail is one item's details, priced from res, the search for the
+// items at a's stores (nil when there are none).
+func (d *Deps) productDetail(ctx context.Context, item string, a *area, res *bunnings.SearchResult, location string) (productDetail, string, error) {
+	if res != nil && !slices.ContainsFunc(res.Results, func(r bunnings.Raw) bool { return r.Str("itemnumber") == item }) {
+		return productDetail{}, "", errNoProduct(item)
+	}
+	store := ""
+	if len(a.stores) > 0 {
+		store = a.stores[0].ID
+	}
+	p, err := d.product(ctx, item, store)
+	if err != nil {
+		return productDetail{}, "", err
+	}
+	out := productDetail{
+		ItemNumber: item, Name: strings.TrimSpace(p.Name), Brand: p.Brand.Name,
+		Description: strings.TrimSpace(p.Feature.Description), KeyPoints: p.Feature.Pointers,
+		RatingCount: p.Reviews, WeightKG: shop.ParseWeightKG(p.Weight),
+		Packages: packagesOf(p), SpecialOrder: p.IsSpecial, Coverage: a.cov,
+	}
+	if out.Packages == nil {
+		out.Packages = []shop.Package{}
+	}
+	if p.Reviews > 0 {
+		r := round2(p.Rating)
+		out.Rating = &r
+	}
+	out.Specs = shop.Specs(p)
+	out.ConnectionDetails = shop.ConnectionDetails(out.Name, out.KeyPoints, out.Description, out.Specs)
+	if len(out.ConnectionDetails) == 0 {
+		out.ConnectionNote = "Bunnings publishes nothing about how this connects (thread, gender, size or fitting system)."
+	} else {
+		out.ConnectionNote = "Quoted as published. Sizes carry no unit or thread standard unless the text states one; " +
+			"anything not stated here (e.g. thread type or gender) is not published."
+	}
+	out.Documents = shop.Documents(p)
+	if len(out.Documents) == 0 {
+		out.DocumentsNote = "Bunnings publishes no documents for this product."
+	}
+
+	out.Availability = nearbyPrice{Reason: "not_sold_nearby"}
+	if res != nil {
+		stores := a.searchStores()
+		out.Coverage.StoresCovered = len(stores)
+		out.Availability = availability(res, item, stores, &out, d.preferredFor(location))
+	} else {
+		out.Note = a.cov.Note
+	}
+
+	summary := fmt.Sprintf("%s %s.", item, out.Name)
+	if av := out.Availability; av.SoldNearby {
+		switch pref := d.preferredFor(location); {
+		case av.Preferred != nil:
+			summary += fmt.Sprintf(" $%.2f at the user's store, %s (%.1f km);", av.Preferred.Price, av.Preferred.Name, av.Preferred.DistanceKM)
+		case pref != nil:
+			summary += fmt.Sprintf(" Not sold at the user's store, %s; $%.2f at %s (%.1f km);", pref.Name, av.Nearest.Price, av.Nearest.Name, av.Nearest.DistanceKM)
+		default:
+			summary += fmt.Sprintf(" $%.2f at %s (%.1f km);", av.Nearest.Price, av.Nearest.Name, av.Nearest.DistanceKM)
+		}
+		summary += fmt.Sprintf(" sold at %s within %.0f km of %s.", plural(av.StoresSelling, "store"), a.radius, a.place.Label())
+	} else {
+		summary += fmt.Sprintf(" Not available in person within %.0f km of %s (%s). Do not suggest it.", a.radius, a.place.Label(), av.Reason)
+	}
+	if out.SpecialOrder {
+		summary += " Special order: ordered in store, not taken off the shelf."
+	}
+	if out.WeightKG == nil {
+		summary += " Weight not published."
+	}
+	if len(out.Documents) == 0 {
+		summary += " No documents published."
+	} else {
+		var ds []string
+		for _, d := range out.Documents {
+			ds = append(ds, d.Type)
+		}
+		summary += " Documents: " + strings.Join(ds, ", ") + "."
+	}
+	if len(out.ConnectionDetails) == 0 {
+		summary += " No connection details published."
+	}
+	return out, summary, nil
+}
+
+func availability(res *bunnings.SearchResult, item string, stores []shop.Store, out *productDetail, pref *StoreRef) nearbyPrice {
 	var r bunnings.Raw
 	for _, x := range res.Results {
 		if x.Str("itemnumber") == item {

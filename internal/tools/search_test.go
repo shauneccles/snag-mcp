@@ -60,6 +60,15 @@ func newFakeBunnings(t *testing.T) *fakeBunnings {
 			return
 		case "/_apis/v1/coveo/search":
 		default:
+			if item, ok := strings.CutPrefix(r.URL.Path, "/_apis/v1/products/"); ok {
+				b, err := os.ReadFile("../shop/testdata/products/" + item + ".json")
+				if err != nil {
+					http.NotFound(w, r)
+					return
+				}
+				fmt.Fprintf(w, `{"statusDetails":{"state":"SUCCESS"},"data":%s}`, b)
+				return
+			}
 			t.Errorf("unexpected request %s", r.URL)
 			http.NotFound(w, r)
 			return

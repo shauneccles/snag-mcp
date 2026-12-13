@@ -58,7 +58,7 @@ func TestAvailabilityGivesThePreferredStore(t *testing.T) {
 	raws := referenceRaws(t)
 	res := &bunnings.SearchResult{Results: []bunnings.Raw{raws["9100002"]}}
 	stores := []shop.Store{{ID: "0101", Name: "Northfield", DistanceKM: 2}, {ID: "0102", Name: "Southvale", DistanceKM: 6}}
-	av := availability(res, "9100002", stores, &getProductOut{}, &StoreRef{ID: "0102", Name: "Southvale"})
+	av := availability(res, "9100002", stores, &productDetail{}, &StoreRef{ID: "0102", Name: "Southvale"})
 	if av.Nearest == nil || av.Nearest.StoreID != "0101" || av.Preferred == nil || av.Preferred.StoreID != "0102" {
 		t.Fatalf("availability %+v", av)
 	}
