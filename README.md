@@ -107,7 +107,7 @@ Anything Bunnings does not publish is listed as unknown, never estimated.
 | Tool | What it does |
 |---|---|
 | `set_location` | Saves your postcode or suburb; every other tool works from it |
-| `search_products` | Products sold in person near you, with nearby prices; optional `brand` filter, tolerant of spelling; suggests brands when none match |
+| `search_products` | Products sold in person near you, with nearby prices; optional `brand` filter, tolerant of spelling; suggests brands when none match; a scanned barcode finds its product |
 | `get_product` | Details for comparing: specs, connection details, documents, rating, dimensions, weight, nearest price |
 | `get_reviews` | Reviews (text, rating, date, helpful votes) and questions with answers |
 | `get_store` | A store's address, phone, regular hours and whether it is open now, and the services it lists (timber cutting, courtesy trailer, key cutting, ...) |

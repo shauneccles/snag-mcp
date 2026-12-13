@@ -90,7 +90,7 @@ func registerSetLocation(s *mcp.Server, d *Deps) {
 // ---------- search_products ----------
 
 type searchIn struct {
-	Query    string  `json:"query" jsonschema:"What to look for, in shop words: 'masonry drill bit 10mm', '90x45 treated pine', 'decking screws'"`
+	Query    string  `json:"query" jsonschema:"What to look for, in shop words: 'masonry drill bit 10mm', '90x45 treated pine', 'decking screws'; or a barcode (12-14 digits) scanned from a product the user has"`
 	Location string  `json:"location,omitempty" jsonschema:"Postcode or suburb for this search only. Omit to use the saved location."`
 	RadiusKM float64 `json:"radius_km,omitempty" jsonschema:"How far to look for stores, in km. Default 50. Widen only after asking the user."`
 	Limit    int     `json:"limit,omitempty" jsonschema:"Maximum products to return. Default 10, at most 25."`
@@ -151,7 +151,9 @@ type searchOut struct {
 	// PreferredStore is the user's saved store, when the search is for the
 	// saved location.
 	PreferredStore *StoreRef `json:"preferred_store,omitempty"`
-	Note           string    `json:"note,omitempty"`
+	// Barcode is set when the query was a barcode, which was looked up as one.
+	Barcode string `json:"barcode,omitempty"`
+	Note    string `json:"note,omitempty"`
 }
 
 func registerSearchProducts(s *mcp.Server, d *Deps) {
@@ -166,6 +168,7 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			"and the price at the user's saved preferred store (`preferred_store`) when one is saved and sells it. " +
 			"That store is the user's choice: plan for it, not for whichever store is nearest. " +
 			"Use it before suggesting any product, and run several narrower searches rather than one broad one. " +
+			"A query of 12-14 digits is read as a barcode (from a phone scan of a product the user has) and finds that product. " +
 			"Pass `brand` when the user names a brand or system; if it matches nothing, the result lists near spellings and the " +
 			"brands that do match the query, so you can correct it or tell the user. " +
 			"Prices differ by store and region, so quote them as 'from $x near you'.",
@@ -190,9 +193,16 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 		stores := a.searchStores()
 		out.Coverage.StoresCovered = len(stores)
 		query, aq := in.Query, shop.AvailabilityQuery(stores)
+		fields := shop.SearchFields(stores, a.region)
+		code, byBarcode := shop.Barcode(in.Query)
+		if byBarcode {
+			query, out.Barcode = "", code
+			aq += " AND " + shop.BarcodeQuery(code)
+			fields = append(fields, "barcodes")
+		}
 		search := func(q string) (*bunnings.SearchResult, error) {
 			return d.API.Search(ctx, bunnings.SearchRequest{
-				Query: q, AQ: aq, Fields: shop.SearchFields(stores, a.region),
+				Query: q, AQ: aq, Fields: fields,
 				Store: stores[0].ID, Region: a.region,
 				// Over-fetch: the server-side filter is a first cut, and
 				// anything failing the full rule here is dropped.
@@ -210,7 +220,7 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			}
 		}
 
-		if strings.TrimSpace(in.Brand) != "" {
+		if strings.TrimSpace(in.Brand) != "" && !byBarcode {
 			all, err := d.brandsNear(ctx, stores, a.region)
 			if err != nil {
 				return nil, searchOut{}, err
@@ -236,6 +246,9 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			out.Matches = res.Total
 			out.ExcludedNotNearby = 0
 			for _, r := range res.Results {
+				if byBarcode && !shop.HasBarcode(r, code) {
+					continue
+				}
 				offers := shop.Offers(r, stores)
 				if len(offers) == 0 {
 					out.ExcludedNotNearby++
@@ -268,6 +281,10 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			summary += " The user's store is " + pref.Name + "."
 		}
 		switch {
+		case len(out.Products) == 0 && byBarcode:
+			out.Note = fmt.Sprintf("No product with barcode %s is sold in person within %.0f km. Bunnings does not list every "+
+				"barcode a product has carried, so ask the user what the product is and search by name.", code, a.radius)
+			summary += " " + out.Note
 		case len(out.Products) == 0 && len(out.BrandsMatched) > 0:
 			brandsFor()
 			out.Note = fmt.Sprintf("Nothing from %s matching the query is sold in a store within the radius. brands_for_query lists "+
