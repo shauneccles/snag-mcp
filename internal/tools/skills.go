@@ -21,13 +21,17 @@ import (
 //go:embed skills
 var skillFiles embed.FS
 
-// ServerOptions are the options the server is made with: the Skills extension
-// is declared, and the logging capability the SDK would otherwise default to
-// is kept.
+//go:embed instructions.md
+var instructions string
+
+// ServerOptions are the options the server is made with: instructions for
+// every client, including those that load no skills; the Skills extension is
+// declared, and the logging capability the SDK would otherwise default to is
+// kept.
 func ServerOptions() *mcp.ServerOptions {
 	caps := &mcp.ServerCapabilities{Logging: &mcp.LoggingCapabilities{}}
 	caps.AddExtension(skills.ExtensionID, nil)
-	return &mcp.ServerOptions{Capabilities: caps}
+	return &mcp.ServerOptions{Capabilities: caps, Instructions: instructions}
 }
 
 func registerSkills(s *mcp.Server) {

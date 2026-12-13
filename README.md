@@ -107,13 +107,13 @@ Anything Bunnings does not publish is listed as unknown, never estimated.
 | Tool | What it does |
 |---|---|
 | `set_location` | Saves your postcode or suburb; every other tool works from it |
-| `search_products` | Products sold in person near you, with nearby prices; optional `brand` filter, tolerant of spelling; suggests brands when none match; a scanned barcode finds its product; timber `treatment`, `grade` and `species` filters |
-| `get_product` | Details for comparing: specs, connection details, documents, rating, dimensions, weight, nearest price |
-| `get_reviews` | Reviews (text, rating, date, helpful votes) and questions with answers |
+| `search_products` | Products sold in person near you, with nearby prices; optional `brand` filter, tolerant of spelling; suggests brands when none match; a scanned barcode finds its product; timber `treatment`, `grade` and `species` filters; the categories its matches fall in, and a `category` filter; drops a size the store does not stock, and says when a thing is listed only online |
+| `get_product` | Details for comparing: specs, connection details, documents, rating, dimensions, weight, nearest price; up to 10 products in one call |
+| `get_reviews` | Reviews (text, rating, date, helpful votes) and questions with answers; up to 10 products in one call |
 | `get_variants` | Every size of the same product (each length of a timber profile), with prices at your store and per metre |
 | `plan_cuts` | Which lengths of a profile to buy for a list of cuts, and how to cut each board, at your store's prices, with a car-length limit |
 | `get_store` | A store's address, phone, regular hours and whether it is open now, and the services it lists (timber cutting, courtesy trailer, key cutting, ...) |
-| `check_list` | A list against live stock: stores ranked, or a walking-order pick list and floor plan for one store |
+| `check_list` | A list against live stock: stores ranked, or a walking-order pick list and floor plan for one store, with what the store has instead of a line it cannot fill |
 
 A sixth, `get_store_layout`, is for the pick-list view below and is never
 offered to the model.
@@ -173,12 +173,17 @@ snag-mcp: client "..." does not declare io.modelcontextprotocol/ui with text/htm
 
 The server ships two skills beside its tools, in `internal/tools/skills/`.
 `shopping-trip` is the whole workflow from a job to a pick list, including what
-to search when a search finds nothing and what to tell the user about lines with
+to do when a search finds nothing and what to tell the user about lines with
 no stock count or no bay. `cut-list` turns a list of pieces into timber to buy:
 the profile by treatment and grade, `plan_cuts` within what fits in the car, then
 `check_list`. Hosts that speak the MCP Skills extension
 (`io.modelcontextprotocol/skills`) load them on demand; others never see them. Claude Code loads skills from MCP servers in interactive
 sessions, not in `claude -p`.
+
+Every client, skills or not, gets the server's instructions when it connects
+(`internal/tools/instructions.md`): the workflow in brief, so an agent that has
+never seen the server knows to read a search's note and categories, batch its
+lookups, and call `check_list` once.
 
 The extension comes from go-sdk's `extensions/skills`, merged after v1.9.1, so
 go.mod names a commit on its main branch until a release carries it.
