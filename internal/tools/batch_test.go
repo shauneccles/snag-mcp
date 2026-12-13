@@ -32,7 +32,8 @@ func TestGetProductBatch(t *testing.T) {
 	}
 	cs := f.session(t)
 	out, text := call[getProductOut](t, cs, "get_product", map[string]any{
-		"item_number": "9200001", "item_numbers": []string{"9200002", "9200009", "9200001"}, "location": "3194"})
+		"item_number": "9200001", "item_numbers": []string{"https://www.bunnings.com.au/example-scale_p9200002", "9200009", "I/N: 9200001"},
+		"location": "3194"})
 	if out.ItemNumber != "9200001" || out.Name == "" || len(out.MoreProducts) != 1 || out.MoreProducts[0].ItemNumber != "9200002" ||
 		!slices.Equal(out.NotFound, []string{"9200009"}) || !out.Availability.SoldNearby || !out.MoreProducts[0].Availability.SoldNearby {
 		t.Errorf("out = %+v", out)

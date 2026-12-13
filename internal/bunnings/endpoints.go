@@ -18,6 +18,29 @@ var itemNumberRE = regexp.MustCompile(`^[0-9]{4,8}$`)
 // numbers go into URL paths, so anything else is refused before it is sent.
 func ValidItemNumber(s string) bool { return itemNumberRE.MatchString(s) }
 
+var (
+	// productURLRE is a product page's address, which ends in _p and the
+	// item number: bunnings.com.au/macsim-m8-x-1-2m-..._p2410295.
+	productURLRE = regexp.MustCompile(`(?i)^(?:https?://)?(?:www\.)?bunnings\.com\.au/\S*_p([0-9]{4,8})(?:[/?#]\S*)?$`)
+	// labelledItemRE is an item number as a shelf label or receipt writes it.
+	labelledItemRE = regexp.MustCompile(`(?i)^(?:i/n|item(?: number| no\.?)?|#)\s*[:#]?\s*([0-9]{4,8})$`)
+)
+
+// ItemNumberIn is the item number in s: the number alone, a product page's
+// address, or a label such as "I/N: 0563516". ok is false for anything else.
+func ItemNumberIn(s string) (item string, ok bool) {
+	s = strings.TrimSpace(s)
+	if ValidItemNumber(s) {
+		return s, true
+	}
+	for _, re := range []*regexp.Regexp{productURLRE, labelledItemRE} {
+		if m := re.FindStringSubmatch(s); m != nil {
+			return m[1], true
+		}
+	}
+	return "", false
+}
+
 // Store is a Bunnings store as /v1/stores returns it.
 type Store struct {
 	ID            string // the gateway's "name", e.g. "6400"

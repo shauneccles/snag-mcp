@@ -233,9 +233,9 @@ func normaliseList(items []listItem) ([]listItem, error) {
 	var out []listItem
 	idx := map[string]int{}
 	for _, it := range items {
-		n := strings.TrimSpace(it.ItemNumber)
-		if !bunnings.ValidItemNumber(n) {
-			return nil, fmt.Errorf("%q is not an item number; use the item_number from search_products", it.ItemNumber)
+		n, err := itemArg(it.ItemNumber)
+		if err != nil {
+			return nil, err
 		}
 		q := it.Quantity
 		if q <= 0 {

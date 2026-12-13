@@ -239,6 +239,17 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			aq += " AND " + shop.BarcodeQuery(code)
 			fields = append(fields, "barcodes")
 		}
+		// A pasted product link or shelf label is that one item; bare digits
+		// are words (a size, a model number) or a barcode.
+		linked, byLink := "", false
+		if !byBarcode && !bunnings.ValidItemNumber(strings.TrimSpace(in.Query)) {
+			linked, byLink = bunnings.ItemNumberIn(in.Query)
+		}
+		if byLink {
+			query = ""
+			aq += " AND " + shop.ItemsQuery([]string{linked})
+		}
+		exact := byBarcode || byLink
 		if in.Category != "" {
 			aq += " AND " + shop.CategoryQuery(in.Category)
 		}
@@ -263,7 +274,7 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			}
 		}
 
-		if strings.TrimSpace(in.Brand) != "" && !byBarcode {
+		if strings.TrimSpace(in.Brand) != "" && !exact {
 			all, err := d.brandsNear(ctx, stores, a.region)
 			if err != nil {
 				return nil, searchOut{}, err
@@ -337,7 +348,7 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 		// things its own way: a size it does not stock, or "16 x 15mm" rather
 		// than "16mm". One retry without the sizes, flagged as such.
 		rest, dropped := shop.StripSizes(query)
-		if len(out.Products) == 0 && !byBarcode {
+		if len(out.Products) == 0 && !exact {
 			if len(dropped) > 0 {
 				if res, err := search(rest); err == nil {
 					qualify(res)
@@ -372,13 +383,13 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 				out.ListedNotNearby = &n
 			}
 		}
-		if len(out.Products) == 0 && !byBarcode && len(out.BrandsMatched) == 0 && strings.TrimSpace(rest) != "" {
+		if len(out.Products) == 0 && !exact && len(out.BrandsMatched) == 0 && strings.TrimSpace(rest) != "" {
 			listedCheck(rest)
 		}
 		// Within one brand, any word: the brand names things its own way.
 		// Otherwise, when Bunnings lists nothing with every word, most of
 		// the words. Either is flagged as such.
-		if len(out.Products) == 0 && !byBarcode && (out.ListedNotNearby == nil || *out.ListedNotNearby == 0) {
+		if len(out.Products) == 0 && !exact && (out.ListedNotNearby == nil || *out.ListedNotNearby == 0) {
 			loose := shop.LooseQuery(query)
 			if len(out.BrandsMatched) > 0 {
 				loose = shop.AnyWordQuery(query)
@@ -394,9 +405,9 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 		// product with every word: the M8 rod in another finish, the zinc rod
 		// in another size. Each says what it lacks, and whether Bunnings
 		// lists one with every word at all says if more searching could help.
-		partial := !byBarcode && strings.TrimSpace(query) != "" && len(out.Products) > 0
+		partial := !exact && strings.TrimSpace(query) != "" && len(out.Products) > 0
 		for i := range out.Products {
-			if !byBarcode {
+			if !exact {
 				out.Products[i].LacksWords = shop.LacksWords(out.Products[i].Name, query)
 			}
 			partial = partial && len(out.Products[i].LacksWords) > 0
@@ -420,6 +431,10 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			summary += " The user's store is " + pref.Name + "."
 		}
 		switch {
+		case len(out.Products) == 0 && byLink:
+			out.Note = fmt.Sprintf("Item %s, from the link, is not sold in person within %.0f km. get_product gives its details, "+
+				"and whether it is sold online.", linked, a.radius)
+			summary += " " + out.Note
 		case len(out.Products) == 0 && byBarcode:
 			out.Note = fmt.Sprintf("No product with barcode %s is sold in person within %.0f km. Bunnings does not list every "+
 				"barcode a product has carried, so ask the user what the product is and search by name.", code, a.radius)

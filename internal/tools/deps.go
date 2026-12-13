@@ -204,12 +204,13 @@ func (d *Deps) storeFor(ctx context.Context, a *area, arg, location string) (sho
 	return d.findStore(ctx, a, want)
 }
 
-// itemArg is an item_number argument, trimmed, or the error saying what one
-// looks like.
+// itemArg is the item number in an item_number argument (the digits, a
+// product page's address or a shelf label's "I/N: ..."), or the error saying
+// what one looks like.
 func itemArg(s string) (string, error) {
-	item := strings.TrimSpace(s)
-	if !bunnings.ValidItemNumber(item) {
-		return "", fmt.Errorf("item_number must be the digits from search_products, e.g. 0563516")
+	item, ok := bunnings.ItemNumberIn(s)
+	if !ok {
+		return "", fmt.Errorf("%q is not an item number: pass the digits from search_products, e.g. 0563516, or a Bunnings product link", s)
 	}
 	return item, nil
 }

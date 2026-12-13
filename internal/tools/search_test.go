@@ -460,3 +460,24 @@ func TestSearchPartialMatches(t *testing.T) {
 		t.Errorf("a full match: %+v, queries %q", out, f.queries)
 	}
 }
+
+// A pasted product link searches for that item alone, not its words.
+func TestSearchProductLink(t *testing.T) {
+	ref := referenceRaws(t)
+	f := newFakeBunnings(t)
+	f.search = func(q, aq string) []bunnings.Raw { return []bunnings.Raw{ref["9100004"]} }
+	cs := f.session(t)
+	out := searchTool(t, cs, map[string]any{"query": "https://www.bunnings.com.au/example-treated-pine_p9100004", "location": "3194"})
+	if len(out.Products) != 1 || len(f.queries) != 1 || !strings.HasPrefix(f.queries[0], " | ") || !strings.Contains(f.queries[0], "9100004") {
+		t.Errorf("products %d, queries %q", len(out.Products), f.queries)
+	}
+	if out.PartialMatches || len(out.Products[0].LacksWords) != 0 {
+		t.Errorf("a link has no words to lack: %+v", out.Products[0])
+	}
+
+	f.search = func(q, aq string) []bunnings.Raw { return nil }
+	out = searchTool(t, cs, map[string]any{"query": "I/N: 9100004", "location": "3194"})
+	if !strings.Contains(out.Note, "Item 9100004, from the link, is not sold in person") {
+		t.Errorf("note = %q", out.Note)
+	}
+}
