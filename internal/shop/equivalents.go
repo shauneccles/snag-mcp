@@ -6,20 +6,77 @@ import (
 )
 
 // equivalents are names for one thing where Bunnings uses one and a search
-// for another misses it or finds it only as a partial match: trade words and
-// the American names an agent reaches for. Each was probed live on 2026-12-13
-// ("M8 nyloc nut" found wing nuts; "lag bolt" a gate bolt; "zip ties" cable
-// ties without the word zip).
+// for another misses it or finds it only as a partial match: trade words, and
+// the American names and spellings an agent reaches for. Each was probed live
+// on 2026-12-13, both the name that failed and the one Bunnings uses ("hose
+// bib" found an air hose kit, "garden tap" garden taps); the commit that
+// added each says what its probe found.
 var equivalents = [][]string{
+	// Trade words.
 	{"nyloc", "nylon lock"},
-	{"drywall", "plasterboard"},
-	{"lag bolt", "lag screw", "coach screw"},
 	{"zip tie", "cable tie"},
 	{"sealant gun", "caulking gun"},
-	{"sawhorse", "saw horse"},
-	{"shop vac", "wet and dry vacuum", "workshop vacuum"},
 	{"plexiglass", "perspex", "acrylic"},
+	// American names.
+	{"drywall", "plasterboard"},
+	{"lag bolt", "lag screw", "coach screw"},
 	{"lumber", "timber"},
+	{"pressure treated", "treated"},
+	{"2x4 stud", "90x45 framing"},
+	{"2x4", "90x45"},
+	{"shop vac", "wet and dry vacuum", "workshop vacuum"},
+	{"hose bib", "garden tap"},
+	{"faucet", "tap"},
+	{"kitchen faucet", "kitchen tap", "sink mixer"},
+	{"gfci outlet", "gfci", "safety switch", "rcd"},
+	{"electrical outlet", "wall outlet", "power outlet", "power point"},
+	{"power strip", "powerboard", "power board"},
+	{"extension cord", "extension lead"},
+	{"electrical tape", "pvc tape"},
+	{"light bulb", "bulb", "globe"},
+	{"light fixture", "light fitting"},
+	{"smoke detector", "smoke alarm"},
+	{"carbon monoxide detector", "co detector", "carbon monoxide alarm"},
+	{"window ac unit", "window ac", "window air conditioner"},
+	{"ac unit", "air conditioner"},
+	{"crown molding", "crown moulding", "cornice"},
+	{"baseboard", "skirting"},
+	{"quarter round", "quad"},
+	{"sawzall", "reciprocating saw"},
+	{"weed whacker", "weed eater", "string trimmer", "whipper snipper", "line trimmer"},
+	{"trash can", "garbage can", "bin"},
+	{"mailbox", "letterbox"},
+	{"rebar", "reinforcing bar", "reo bar"},
+	{"propane tank", "propane bottle", "gas bottle", "gas cylinder"},
+	{"gas can", "fuel can", "jerry can"},
+	{"teflon tape", "ptfe tape", "thread seal tape"},
+	{"spackle", "spackling", "spakfilla", "wall filler"},
+	{"mineral spirits", "mineral turpentine", "turps"},
+	{"denatured alcohol", "methylated spirits"},
+	{"box cutter", "utility knife", "snap off knife"},
+	{"needle nose", "long nose"},
+	{"potting soil", "potting mix"},
+	{"bug spray", "insect spray", "insecticide"},
+	{"cinder block", "besser block", "concrete block"},
+	{"sump pump", "submersible pump"},
+	{"closet", "wardrobe"},
+	{"wrench set", "spanner set"},
+	{"allen wrench", "allen key", "hex key"},
+	{"wire nut", "screw connector"},
+	{"weatherstripping", "weather strip", "weather seal"},
+	{"wax ring", "pan connector"},
+	{"toilet flapper", "flapper", "cistern washer"},
+	// American spellings.
+	{"aluminum", "aluminium"},
+	{"gray", "grey"},
+	{"miter", "mitre"},
+	{"molding", "moulding"},
+	{"mold", "mould"},
+	{"color", "colour"},
+	{"fiber", "fibre"},
+	{"center", "centre"},
+	{"tire", "tyre"},
+	{"liter", "litre"},
 }
 
 // equivalentAt is the group whose form the query words starting at i spell,

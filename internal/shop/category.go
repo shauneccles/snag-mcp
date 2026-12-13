@@ -87,10 +87,15 @@ func NamedWith(name, query string) bool {
 // timber ("90 x 45mm"), so that it names the query word "90x45".
 var dimension = regexp.MustCompile(`(\d)\s*x\s*(\d)`)
 
+// joined drops the spaces and hyphens from a name or word, so "sledgehammer"
+// is named in "Sledge Hammer" and "p-trap" in "P Trap".
+var joined = strings.NewReplacer(" ", "", "-", "")
+
 // named is whether a lower-case name holds a lower-case word, or its singular:
-// "posts" is named in "Treated Pine Post", "boxes" in "Storage Box".
+// "posts" is named in "Treated Pine Post", "boxes" in "Storage Box". Spaces
+// and hyphens do not count.
 func named(name, w string) bool {
-	if strings.Contains(name, w) {
+	if strings.Contains(name, w) || strings.Contains(joined.Replace(name), joined.Replace(w)) {
 		return true
 	}
 	if len(w) > 3 && strings.HasSuffix(w, "s") {
