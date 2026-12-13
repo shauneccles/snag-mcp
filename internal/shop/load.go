@@ -33,6 +33,21 @@ func ParseLengthMM(s string) (float64, bool) {
 	return math.Round(v*scale*10) / 10, true
 }
 
+// LengthFromName reads a stock length the way Bunnings ends a timber name,
+// "... Pine 3.6m", in millimetres. Only a final metres figure counts: "2400 x
+// 1200mm" is a sheet's size, not a length.
+func LengthFromName(name string) (float64, bool) {
+	f := strings.Fields(strings.ToLower(name))
+	if len(f) == 0 {
+		return 0, false
+	}
+	last := f[len(f)-1]
+	if !strings.HasSuffix(last, "m") || strings.HasSuffix(last, "mm") || strings.HasSuffix(last, "cm") {
+		return 0, false
+	}
+	return ParseLengthMM(last)
+}
+
 // Package is one shipping package, in millimetres, largest dimension first.
 type Package struct {
 	LengthMM float64 `json:"length_mm"`

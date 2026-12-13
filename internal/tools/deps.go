@@ -68,6 +68,7 @@ func Register(s *mcp.Server, d *Deps) {
 	registerCheckList(s, d)
 	registerGetReviews(s, d)
 	registerGetStore(s, d)
+	registerGetVariants(s, d)
 	registerApp(s, d)
 	registerSkills(s)
 }
@@ -200,6 +201,21 @@ func (d *Deps) storeFor(ctx context.Context, a *area, arg, location string) (sho
 		return shop.Store{}, fmt.Errorf("%s Name a store to use one further away", a.cov.Note)
 	}
 	return d.findStore(ctx, a, want)
+}
+
+// itemArg is an item_number argument, trimmed, or the error saying what one
+// looks like.
+func itemArg(s string) (string, error) {
+	item := strings.TrimSpace(s)
+	if !bunnings.ValidItemNumber(item) {
+		return "", fmt.Errorf("item_number must be the digits from search_products, e.g. 0563516")
+	}
+	return item, nil
+}
+
+// errNoProduct says an item number is not in the range at all.
+func errNoProduct(item string) error {
+	return fmt.Errorf("no Bunnings product %s in the Australian range; check the item number with search_products", item)
 }
 
 var errNoLocation = errors.New("the user's location is not set. Ask them for their postcode or suburb " +

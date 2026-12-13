@@ -85,9 +85,9 @@ func registerGetReviews(s *mcp.Server, d *Deps) {
 			"Use it when comparing products or when the user asks what people think. Quote reviewers as reviewers, not as fact, " +
 			"and say how many reviews an opinion rests on.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getReviewsIn) (*mcp.CallToolResult, getReviewsOut, error) {
-		item := strings.TrimSpace(in.ItemNumber)
-		if !bunnings.ValidItemNumber(item) {
-			return nil, getReviewsOut{}, fmt.Errorf("item_number must be the digits from search_products, e.g. 3129102")
+		item, err := itemArg(in.ItemNumber)
+		if err != nil {
+			return nil, getReviewsOut{}, err
 		}
 		limit := in.Limit
 		if limit <= 0 {

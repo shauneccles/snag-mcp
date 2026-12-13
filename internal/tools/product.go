@@ -71,9 +71,9 @@ func registerGetProduct(s *mcp.Server, d *Deps) {
 			"Reviews are a separate tool, get_reviews. " +
 			"If availability.sold_nearby is false, do not suggest the product to the user.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in getProductIn) (*mcp.CallToolResult, getProductOut, error) {
-		item := strings.TrimSpace(in.ItemNumber)
-		if !bunnings.ValidItemNumber(item) {
-			return nil, getProductOut{}, fmt.Errorf("item_number must be the digits from search_products, e.g. 0563516")
+		item, err := itemArg(in.ItemNumber)
+		if err != nil {
+			return nil, getProductOut{}, err
 		}
 		a, err := d.nearby(ctx, req, in.Location, in.RadiusKM)
 		if err != nil {
@@ -90,7 +90,7 @@ func registerGetProduct(s *mcp.Server, d *Deps) {
 				return nil, getProductOut{}, err
 			}
 			if len(res.Results) == 0 {
-				return nil, getProductOut{}, fmt.Errorf("no Bunnings product %s in the Australian range; check the item number with search_products", item)
+				return nil, getProductOut{}, errNoProduct(item)
 			}
 		}
 		store := ""
