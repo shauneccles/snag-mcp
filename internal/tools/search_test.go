@@ -44,7 +44,16 @@ func newFakeBunnings(t *testing.T) *fakeBunnings {
 		case "/_apis/v1/stores":
 			fmt.Fprint(w, `{"statusDetails":{"state":"SUCCESS"},"data":{"pagination":{"totalPages":1},"stores":[
 				{"name":"0101","displayName":"Northfield","pricingRegion":"VICMetro","geoPoint":{"latitude":-37.98,"longitude":145.07},
-				 "address":{"region":{"isocode":"VIC"}}}]}}`)
+				 "address":{"region":{"isocode":"VIC"},"phone":"03 9000 0000","formattedAddress":"1 Example Road, VIC, 3999, Northfield"},
+				 "timeZone":"Australia/Melbourne","storeServices":["we-cut-timber","courtesy-trailer"],"hasClickAndCollect":true,
+				 "openingHours":{"weekDayOpeningList":[
+					{"weekDay":"MONDAY","openingTime":{"hour":6,"minute":0,"formattedHour":"6:00 am"},"closingTime":{"hour":9,"minute":0,"formattedHour":"9:00 pm"}},
+					{"weekDay":"TUESDAY","openingTime":{"hour":6,"minute":0,"formattedHour":"6:00 am"},"closingTime":{"hour":9,"minute":0,"formattedHour":"9:00 pm"}},
+					{"weekDay":"WEDNESDAY","openingTime":{"hour":6,"minute":0,"formattedHour":"6:00 am"},"closingTime":{"hour":9,"minute":0,"formattedHour":"9:00 pm"}},
+					{"weekDay":"THURSDAY","openingTime":{"hour":6,"minute":0,"formattedHour":"6:00 am"},"closingTime":{"hour":9,"minute":0,"formattedHour":"9:00 pm"}},
+					{"weekDay":"FRIDAY","openingTime":{"hour":6,"minute":0,"formattedHour":"6:00 am"},"closingTime":{"hour":9,"minute":0,"formattedHour":"9:00 pm"}},
+					{"weekDay":"SATURDAY","openingTime":{"hour":7,"minute":30,"formattedHour":"7:30 am"},"closingTime":{"hour":7,"minute":0,"formattedHour":"7:00 pm"}},
+					{"weekDay":"SUNDAY","closed":true}]}}]}}`)
 			return
 		case "/_apis/v1/coveo/search":
 		default:
@@ -88,16 +97,27 @@ func newFakeBunnings(t *testing.T) *fakeBunnings {
 // session runs the tools against the fake over an in-memory MCP connection.
 func (f *fakeBunnings) session(t *testing.T) *mcp.ClientSession {
 	t.Helper()
+	return sessionFor(t, f.api())
+}
+
+// api is a client for the fake.
+func (f *fakeBunnings) api() *bunnings.Client {
 	api := bunnings.New(2)
 	api.AuthURL, api.BaseURL = f.URL+"/connect/authorize", f.URL+"/_apis"
-	return sessionFor(t, api)
+	return api
 }
 
 // sessionFor runs the tools over api through an in-memory MCP connection.
 func sessionFor(t *testing.T, api *bunnings.Client) *mcp.ClientSession {
 	t.Helper()
+	return sessionWith(t, &Deps{API: api, ConfigPath: filepath.Join(t.TempDir(), "config.json")})
+}
+
+// sessionWith runs the tools over d through an in-memory MCP connection.
+func sessionWith(t *testing.T, d *Deps) *mcp.ClientSession {
+	t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "1"}, nil)
-	Register(srv, &Deps{API: api, ConfigPath: filepath.Join(t.TempDir(), "config.json")})
+	Register(srv, d)
 	ct, st := mcp.NewInMemoryTransports()
 	ctx := context.Background()
 	if _, err := srv.Connect(ctx, st, nil); err != nil {
@@ -111,15 +131,23 @@ func sessionFor(t *testing.T, api *bunnings.Client) *mcp.ClientSession {
 	return cs
 }
 
-func searchTool(t *testing.T, cs *mcp.ClientSession, args map[string]any) searchOut {
+// call calls a tool that must succeed, and returns its structured result and
+// the summary it leads with.
+func call[T any](t *testing.T, cs *mcp.ClientSession, tool string, args map[string]any) (T, string) {
 	t.Helper()
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "search_products", Arguments: args})
+	var out T
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil || res.IsError {
-		t.Fatalf("search_products: %v %+v", err, res)
+		t.Fatalf("%s: %v %+v", tool, err, res)
 	}
-	var out searchOut
 	b, _ := json.Marshal(res.StructuredContent)
 	json.Unmarshal(b, &out)
+	return out, res.Content[0].(*mcp.TextContent).Text
+}
+
+func searchTool(t *testing.T, cs *mcp.ClientSession, args map[string]any) searchOut {
+	t.Helper()
+	out, _ := call[searchOut](t, cs, "search_products", args)
 	return out
 }
 

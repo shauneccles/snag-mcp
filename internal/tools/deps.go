@@ -38,6 +38,8 @@ const (
 type Deps struct {
 	API        *bunnings.Client
 	ConfigPath string // where the user's location is remembered
+	// Now is the clock for opening hours; nil is time.Now.
+	Now func() time.Time
 
 	mu       sync.Mutex
 	stores   map[string]cached[[]bunnings.Store]
@@ -65,6 +67,7 @@ func Register(s *mcp.Server, d *Deps) {
 	registerGetProduct(s, d)
 	registerCheckList(s, d)
 	registerGetReviews(s, d)
+	registerGetStore(s, d)
 	registerApp(s, d)
 	registerSkills(s)
 }
@@ -181,6 +184,22 @@ func listStore(arg, location string, saved *StoreRef) (store string, preferred b
 		return saved.ID, true
 	}
 	return "", false
+}
+
+// storeFor is the one store a call is about: the one named, else the saved
+// preferred store (for a call at the saved location), else the nearest.
+func (d *Deps) storeFor(ctx context.Context, a *area, arg, location string) (shop.Store, error) {
+	want := strings.TrimSpace(arg)
+	switch pref := d.preferredFor(location); {
+	case want != "":
+	case pref != nil:
+		want = pref.ID
+	case len(a.stores) > 0:
+		want = a.stores[0].ID
+	default:
+		return shop.Store{}, fmt.Errorf("%s Name a store to use one further away", a.cov.Note)
+	}
+	return d.findStore(ctx, a, want)
 }
 
 var errNoLocation = errors.New("the user's location is not set. Ask them for their postcode or suburb " +

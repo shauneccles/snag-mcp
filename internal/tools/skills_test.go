@@ -57,7 +57,7 @@ func TestSkillsServed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tl.Tools) != 5 {
-		t.Errorf("%d tools, want 5", len(tl.Tools))
+	if len(tl.Tools) != 6 {
+		t.Errorf("%d tools, want 6", len(tl.Tools))
 	}
 }

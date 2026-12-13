@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
+	"unicode"
 )
 
 var itemNumberRE = regexp.MustCompile(`^[0-9]{4,8}$`)
@@ -25,25 +27,103 @@ type Store struct {
 	Lat, Lon      float64
 	PricingRegion string // e.g. "VICMetro"; search needs it as X-region
 	MapURL        string
+	Phone         string
+	TimeZone      string     // e.g. "Australia/Melbourne"; Hours are in it
+	Hours         []DayHours // the regular week, as published
+	// Services are the store's services by machine name, as published:
+	// "we-cut-timber", "courtesy-trailer", "key-cutting", ...
+	Services        []string
+	ClickAndCollect bool
+	DriveAndCollect bool
+}
+
+// DayHours is one day of a store's regular week. Opens and Closes are
+// store-local 24-hour times, "07:00"; both are empty on a closed day.
+type DayHours struct {
+	Day    string `json:"day"`
+	Closed bool   `json:"closed,omitempty"`
+	Opens  string `json:"opens,omitempty"`
+	Closes string `json:"closes,omitempty"`
+}
+
+// wireTime is an opening or closing time. Its hour is on a 12-hour clock (a
+// 6 pm close is hour 6), so the formatted "6:00 pm" is what says which half
+// of the day it is.
+type wireTime struct {
+	Hour      int    `json:"hour"`
+	Minute    int    `json:"minute"`
+	Formatted string `json:"formattedHour"`
+}
+
+// String is the time on a 24-hour clock, "18:00". A time with no am or pm
+// to read is "", unknown, not guessed.
+func (t *wireTime) String() string {
+	if t == nil {
+		return ""
+	}
+	// "6:00\u202fpm": the space is a narrow no-break one.
+	f := strings.ToLower(strings.Join(strings.FieldsFunc(t.Formatted, unicode.IsSpace), " "))
+	var h, m int
+	var half string
+	if n, _ := fmt.Sscanf(f, "%d:%d %s", &h, &m, &half); n != 3 || h < 1 || h > 12 || m < 0 || m > 59 {
+		return ""
+	}
+	switch half {
+	case "am":
+		h %= 12
+	case "pm":
+		h = h%12 + 12
+	default:
+		return ""
+	}
+	return fmt.Sprintf("%02d:%02d", h, m)
 }
 
 type wireStore struct {
-	Name          string `json:"name"`
-	DisplayName   string `json:"displayName"`
-	PricingRegion string `json:"pricingRegion"`
-	MapURL        string `json:"mapUrl"`
-	IsActive      *bool  `json:"isActiveLocation"`
-	GeoPoint      struct {
+	Name          string   `json:"name"`
+	DisplayName   string   `json:"displayName"`
+	PricingRegion string   `json:"pricingRegion"`
+	MapURL        string   `json:"mapUrl"`
+	IsActive      *bool    `json:"isActiveLocation"`
+	TimeZone      string   `json:"timeZone"`
+	Services      []string `json:"storeServices"`
+	ClickCollect  bool     `json:"hasClickAndCollect"`
+	DriveCollect  bool     `json:"hasDriveAndCollect"`
+	OpeningHours  struct {
+		Days []struct {
+			WeekDay string    `json:"weekDay"`
+			Closed  bool      `json:"closed"`
+			Opens   *wireTime `json:"openingTime"`
+			Closes  *wireTime `json:"closingTime"`
+		} `json:"weekDayOpeningList"`
+	} `json:"openingHours"`
+	GeoPoint struct {
 		Latitude  float64 `json:"latitude"`
 		Longitude float64 `json:"longitude"`
 	} `json:"geoPoint"`
 	Address struct {
 		FormattedAddress string `json:"formattedAddress"`
 		State            string `json:"state"`
+		Phone            string `json:"phone"`
 		Region           struct {
 			Isocode string `json:"isocode"`
 		} `json:"region"`
 	} `json:"address"`
+}
+
+func (w wireStore) hours() []DayHours {
+	var out []DayHours
+	for _, d := range w.OpeningHours.Days {
+		h := DayHours{Day: d.WeekDay, Closed: d.Closed}
+		if !d.Closed {
+			h.Opens, h.Closes = d.Opens.String(), d.Closes.String()
+			if h.Closes == "00:00" { // midnight ends the day
+				h.Closes = "24:00"
+			}
+		}
+		out = append(out, h)
+	}
+	return out
 }
 
 // StoresNear returns active stores around a point, nearest first, as far out as
@@ -89,6 +169,8 @@ func (c *Client) StoresNear(ctx context.Context, lat, lon, radiusKM float64, max
 				Address: w.Address.FormattedAddress,
 				Lat:     w.GeoPoint.Latitude, Lon: w.GeoPoint.Longitude,
 				PricingRegion: w.PricingRegion, MapURL: w.MapURL,
+				Phone: w.Address.Phone, TimeZone: w.TimeZone, Hours: w.hours(),
+				Services: w.Services, ClickAndCollect: w.ClickCollect, DriveAndCollect: w.DriveCollect,
 			})
 		}
 		if len(out) >= max || page+1 >= data.Pagination.TotalPages || len(data.Stores) == 0 {

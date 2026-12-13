@@ -110,6 +110,7 @@ Anything Bunnings does not publish is listed as unknown, never estimated.
 | `search_products` | Products sold in person near you, with nearby prices; optional `brand` filter, tolerant of spelling; suggests brands when none match |
 | `get_product` | Details for comparing: specs, connection details, documents, rating, dimensions, weight, nearest price |
 | `get_reviews` | Reviews (text, rating, date, helpful votes) and questions with answers |
+| `get_store` | A store's address, phone, regular hours and whether it is open now, and the services it lists (timber cutting, courtesy trailer, key cutting, ...) |
 | `check_list` | A list against live stock: stores ranked, or a walking-order pick list and floor plan for one store |
 
 A sixth, `get_store_layout`, is for the pick-list view below and is never

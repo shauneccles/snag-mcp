@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -216,5 +217,45 @@ func TestRetryAfterBounds(t *testing.T) {
 		if d := time.Until(rl.Until); d < tc.min || d > tc.max {
 			t.Errorf("Retry-After %q paused for %v, want %v-%v", tc.header, d, tc.min, tc.max)
 		}
+	}
+}
+
+// Store hours come on a 12-hour clock: a 6 pm close is hour 6, and only the
+// formatted time, with a narrow no-break space before "pm", says it is
+// evening. Read as hour and minute alone, the store shut at 6 in the morning.
+func TestStoreHoursAreTwelveHour(t *testing.T) {
+	var issued atomic.Int32
+	auth := fakeAuth(t, &issued)
+	defer auth.Close()
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"statusDetails":{"state":"SUCCESS"},"data":{"pagination":{"totalPages":1},"stores":[
+			{"name":"0101","displayName":"Northfield","timeZone":"Australia/Melbourne","address":{"phone":"03 9000 0000"},
+			 "storeServices":["we-cut-timber"],
+			 "openingHours":{"weekDayOpeningList":[
+				{"weekDay":"SUNDAY","closed":false,
+				 "openingTime":{"hour":7,"minute":0,"formattedHour":"7:00\u202fam"},
+				 "closingTime":{"hour":6,"minute":0,"formattedHour":"6:00\u202fpm"}},
+				{"weekDay":"MONDAY","closed":false,
+				 "openingTime":{"hour":12,"minute":30,"formattedHour":"12:30 pm"},
+				 "closingTime":{"hour":12,"minute":0,"formattedHour":"12:00 am"}},
+				{"weekDay":"TUESDAY","closed":false,
+				 "openingTime":{"hour":7,"minute":0},"closingTime":{"hour":9,"minute":0}},
+				{"weekDay":"WEDNESDAY","closed":true}]}}]}}`)
+	}))
+	defer gw.Close()
+	c := New(1)
+	c.AuthURL, c.BaseURL = auth.URL+"/connect/authorize", gw.URL
+	st, err := c.StoresNear(context.Background(), -37.98, 145.07, 50, 10)
+	if err != nil || len(st) != 1 {
+		t.Fatalf("stores %+v, err %v", st, err)
+	}
+	want := []DayHours{
+		{Day: "SUNDAY", Opens: "07:00", Closes: "18:00"},
+		{Day: "MONDAY", Opens: "12:30", Closes: "24:00"},
+		{Day: "TUESDAY"}, // no am or pm: unknown, not guessed
+		{Day: "WEDNESDAY", Closed: true},
+	}
+	if !slices.Equal(st[0].Hours, want) || st[0].Phone != "03 9000 0000" || !slices.Equal(st[0].Services, []string{"we-cut-timber"}) {
+		t.Errorf("store = %+v", st[0])
 	}
 }
