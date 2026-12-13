@@ -135,12 +135,17 @@ type productHit struct {
 	Promotion      *promotion  `json:"promotion,omitempty"`
 	// Timber is the treatment, grade, species and uses, as published.
 	Timber *shop.Timber `json:"timber,omitempty"`
-	URL    string       `json:"url"`
+	// LacksWords is the words of the query the name does not contain: a
+	// partial match, such as the right rod in another finish.
+	LacksWords []string `json:"lacks_words,omitempty"`
+	URL        string   `json:"url"`
 }
 
 type searchOut struct {
 	Query    string       `json:"query"`
 	Products []productHit `json:"products"`
+	// PartialMatches: every product found lacks some word of the query.
+	PartialMatches bool `json:"partial_matches,omitempty"`
 	// Matches is how many products Bunnings matched before the nearby filter;
 	// ExcludedNotNearby how many of the ones examined were dropped by it.
 	Matches           int      `json:"bunnings_matches"`
@@ -345,19 +350,19 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 		// Still nothing: whether Bunnings lists the words (without sizes) at
 		// all says if more searching could help. Listed but not sold nearby
 		// is the answer.
-		if len(out.Products) == 0 && !byBarcode && len(out.BrandsMatched) == 0 && strings.TrimSpace(rest) != "" {
+		listedCheck := func(words string) {
 			listed := "@isactive==true AND @batchcountry==(AU)"
 			if in.Category != "" {
 				listed += " AND " + shop.CategoryQuery(in.Category)
 			}
 			if r, err := d.API.Search(ctx, bunnings.SearchRequest{
-				Query: rest, AQ: listed, Fields: []string{"name"}, Store: stores[0].ID, Region: a.region, Count: 50,
+				Query: words, AQ: listed, Fields: []string{"name"}, Store: stores[0].ID, Region: a.region, Count: 50,
 			}); err == nil {
 				// Partial matches are counted too: only a name with every
 				// word is the thing asked for.
 				n := 0
 				for _, x := range r.Results {
-					if name := x.Str("name"); shop.NamedWith(name, rest) {
+					if name := x.Str("name"); shop.NamedWith(name, words) {
 						n++
 						if len(out.ListedExamples) < 3 {
 							out.ListedExamples = append(out.ListedExamples, name)
@@ -366,6 +371,9 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 				}
 				out.ListedNotNearby = &n
 			}
+		}
+		if len(out.Products) == 0 && !byBarcode && len(out.BrandsMatched) == 0 && strings.TrimSpace(rest) != "" {
+			listedCheck(rest)
 		}
 		// Within one brand, any word: the brand names things its own way.
 		// Otherwise, when Bunnings lists nothing with every word, most of
@@ -381,6 +389,21 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 					out.MatchedAnyWord = len(out.Products) > 0
 				}
 			}
+		}
+		// Bunnings matches part of a query too, so a full page can hold no
+		// product with every word: the M8 rod in another finish, the zinc rod
+		// in another size. Each says what it lacks, and whether Bunnings
+		// lists one with every word at all says if more searching could help.
+		partial := !byBarcode && strings.TrimSpace(query) != "" && len(out.Products) > 0
+		for i := range out.Products {
+			if !byBarcode {
+				out.Products[i].LacksWords = shop.LacksWords(out.Products[i].Name, query)
+			}
+			partial = partial && len(out.Products[i].LacksWords) > 0
+		}
+		if partial && len(out.DroppedWords) == 0 && !out.MatchedAnyWord && len(out.BrandsMatched) == 0 {
+			out.PartialMatches = true
+			listedCheck(query)
 		}
 
 		summary := fmt.Sprintf("%s for %q sold in person within %.0f km of %s (%s checked).",
@@ -424,6 +447,16 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 			out.Note = fmt.Sprintf("Nothing sold nearby matched with %s; these match the other words. Check each name's size: "+
 				"the size asked for may not be sold nearby, so offer the nearest and say so.", strings.Join(out.DroppedWords, " "))
 			summary += " " + out.Note
+		case out.PartialMatches && out.ListedNotNearby != nil && *out.ListedNotNearby > 0:
+			out.Note = fmt.Sprintf("Each of these lacks a word of the query (lacks_words). Bunnings lists %s named with every word "+
+				"(listed_examples), but none is sold in person within %.0f km. More searches for the same name will not change "+
+				"that: offer one of these only where what it lacks does not matter to the job, saying what it lacks, or tell the user.", plural(*out.ListedNotNearby, "product"), a.radius)
+			summary += " " + out.Note + "\nListed: " + strings.Join(out.ListedExamples, "; ")
+		case out.PartialMatches:
+			out.Note = "Each of these lacks a word of the query (lacks_words), and Bunnings lists nothing named with every word. " +
+				"Offer one only where what it lacks does not matter to the job (a finish, a size written another way: 1.2m, not " +
+				"1m), and say what it lacks; otherwise tell the user it is not sold, or search in the right category."
+			summary += " " + out.Note
 		case out.MatchedAnyWord:
 			out.Note = "No product had every word of the query; these match some of the words. Check each one fits the need, " +
 				"and see categories for where they are."
@@ -442,6 +475,9 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 				summary += fmt.Sprintf("; $%.2f at %s", p.PreferredStore.Price, p.PreferredStore.Name)
 			case pref != nil:
 				summary += "; not at " + pref.Name
+			}
+			if len(p.LacksWords) > 0 {
+				summary += " (lacks " + strings.Join(p.LacksWords, ", ") + ")"
 			}
 			if t := p.Timber; t != nil {
 				var ts []string

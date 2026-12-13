@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -294,7 +295,7 @@ func TestTimberFilters(t *testing.T) {
 	f.facets = map[string][]string{"@cl_treatment_type": {"Un-Treated", "H3", "CCA H4", "H4", "Tanalith E"}}
 	f.search = func(q, aq string) []bunnings.Raw { return []bunnings.Raw{post} }
 	cs := f.session(t)
-	out, text := call[searchOut](t, cs, "search_products", map[string]any{"query": "pine posts", "treatment": "H4", "location": "3194"})
+	out, text := call[searchOut](t, cs, "search_products", map[string]any{"query": "treated pine", "treatment": "H4", "location": "3194"})
 	if len(out.Products) != 1 || out.Products[0].Timber == nil || out.Products[0].Timber.Treatment != "CCA H4" {
 		t.Fatalf("products = %+v", out.Products)
 	}
@@ -308,7 +309,7 @@ func TestTimberFilters(t *testing.T) {
 		t.Errorf("summary = %q", text)
 	}
 
-	out = searchTool(t, cs, map[string]any{"query": "pine posts", "treatment": "H5", "location": "3194"})
+	out = searchTool(t, cs, map[string]any{"query": "treated pine", "treatment": "H5", "location": "3194"})
 	if len(out.Products) != 0 || len(out.FilterValues["treatment"]) != 5 || !strings.Contains(out.Note, `treatment like "H5"`) {
 		t.Errorf("unmatched treatment = %+v", out)
 	}
@@ -405,5 +406,57 @@ func TestSearchListedNotNearby(t *testing.T) {
 	out, text = call[searchOut](t, f.session(t), "search_products", map[string]any{"query": "spring balance", "location": "3194"})
 	if out.ListedNotNearby == nil || *out.ListedNotNearby != 0 || !strings.Contains(text, "lists nothing") {
 		t.Errorf("out = %+v\n%s", out, text)
+	}
+}
+
+// Bunnings matches part of a query, so a page of products can hold none with
+// every word. Each says what it lacks, and one listing check says whether
+// Bunnings names one with every word anywhere.
+func TestSearchPartialMatches(t *testing.T) {
+	ref := referenceRaws(t)
+	rod := func(item, name string) bunnings.Raw {
+		r := maps.Clone(ref["9100004"])
+		r["itemnumber"] = json.RawMessage(strconv.Quote(item))
+		r["name"] = json.RawMessage(strconv.Quote(name))
+		return r
+	}
+	galv, zinc := rod("9200001", "Example M8 x 1.2m Galvanised Threaded Rod"), rod("9200002", "Example M10 x 1m Zinc Plated Threaded Rods")
+	listed := []bunnings.Raw{{"name": json.RawMessage(`"Example M8 x 1m Zinc Plated Threaded Rod"`)}}
+	f := newFakeBunnings(t)
+	f.search = func(q, aq string) []bunnings.Raw {
+		if !strings.Contains(aq, "@sellername") { // the listing check: any region, no stock filter
+			return listed
+		}
+		return []bunnings.Raw{galv, zinc}
+	}
+	cs := f.session(t)
+	out, text := call[searchOut](t, cs, "search_products", map[string]any{"query": "M8 zinc threaded rod", "location": "3194"})
+	if !out.PartialMatches || len(out.Products) != 2 {
+		t.Fatalf("out = %+v", out)
+	}
+	if got := out.Products[0].LacksWords; !slices.Equal(got, []string{"zinc"}) {
+		t.Errorf("galvanised rod lacks %v", got)
+	}
+	if got := out.Products[1].LacksWords; !slices.Equal(got, []string{"M8"}) {
+		t.Errorf("M10 rod lacks %v (a plural name still has rod)", got)
+	}
+	if out.ListedNotNearby == nil || *out.ListedNotNearby != 1 || !strings.Contains(out.Note, "lists 1 product named with every word") {
+		t.Errorf("listed = %v, note = %q", out.ListedNotNearby, out.Note)
+	}
+	if !strings.Contains(text, "Threaded Rod: ") || !strings.Contains(text, "(lacks zinc)") {
+		t.Errorf("summary = %q", text)
+	}
+
+	listed = nil
+	out = searchTool(t, cs, map[string]any{"query": "M8 zinc threaded rod 1m", "location": "3194"})
+	if !strings.Contains(out.Note, "Bunnings lists nothing named with every word") {
+		t.Errorf("nothing listed: note = %q", out.Note)
+	}
+
+	// One product with every word: no partial check, no extra request.
+	f.queries = nil
+	out = searchTool(t, cs, map[string]any{"query": "M8 threaded rod", "location": "3194"})
+	if out.PartialMatches || len(out.Products[0].LacksWords) != 0 || len(f.queries) != 1 {
+		t.Errorf("a full match: %+v, queries %q", out, f.queries)
 	}
 }

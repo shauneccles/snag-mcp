@@ -33,6 +33,11 @@ waste). Say which items you assumed the user already has.
   say so) and checked whether Bunnings lists the words at all. Listed but not sold
   in person nearby (`listed_not_nearby`, with `listed_examples`) is the answer:
   tell the user rather than rephrasing.
+- A result can match only some of the words: its `lacks_words` says which (the
+  rod in another finish, the nut in another size). When every result lacks
+  something (`partial_matches`), the note says whether Bunnings names one with
+  every word at all; offer a partial match only where what it lacks does not
+  matter, and say what it lacks.
 - When the matches fall in the wrong categories (a hanging scale landing in
   picture-hanging hooks), search again within the right one by passing its id as
   `category`, or name the thing as the trade does: a hanging digital scale is a

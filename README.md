@@ -107,7 +107,7 @@ Anything Bunnings does not publish is listed as unknown, never estimated.
 | Tool | What it does |
 |---|---|
 | `set_location` | Saves your postcode or suburb; every other tool works from it |
-| `search_products` | Products sold in person near you, with nearby prices; optional `brand` filter, tolerant of spelling; suggests brands when none match; a scanned barcode finds its product; timber `treatment`, `grade` and `species` filters; the categories its matches fall in, and a `category` filter; drops a size the store does not stock, and says when a thing is listed only online |
+| `search_products` | Products sold in person near you, with nearby prices; optional `brand` filter, tolerant of spelling; suggests brands when none match; a scanned barcode finds its product; timber `treatment`, `grade` and `species` filters; the categories its matches fall in, and a `category` filter; drops a size the store does not stock, marks the words each result lacks, and says when a thing is listed only online |
 | `get_product` | Details for comparing: specs, connection details, documents, rating, dimensions, weight, nearest price; up to 10 products in one call |
 | `get_reviews` | Reviews (text, rating, date, helpful votes) and questions with answers; up to 10 products in one call |
 | `get_variants` | Every size of the same product (each length of a timber profile), with prices at your store and per metre |

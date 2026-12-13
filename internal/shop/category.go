@@ -3,6 +3,7 @@ package shop
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/kensantoso/snag-mcp/internal/bunnings"
@@ -79,14 +80,38 @@ func LooseQuery(query string) string {
 // NamedWith reports whether name has every word of query, in any order and
 // case, so a listing counts only what is named as asked, not a partial match.
 func NamedWith(name, query string) bool {
-	name = strings.ToLower(name)
-	ws := strings.Fields(strings.ToLower(query))
-	for _, w := range ws {
-		if !strings.Contains(name, w) {
-			return false
+	return strings.TrimSpace(query) != "" && len(LacksWords(name, query)) == 0
+}
+
+// dimension is a size written with spaces around its x, as Bunnings names
+// timber ("90 x 45mm"), so that it names the query word "90x45".
+var dimension = regexp.MustCompile(`(\d)\s*x\s*(\d)`)
+
+// named is whether a lower-case name holds a lower-case word, or its singular:
+// "posts" is named in "Treated Pine Post", "boxes" in "Storage Box".
+func named(name, w string) bool {
+	if strings.Contains(name, w) {
+		return true
+	}
+	if len(w) > 3 && strings.HasSuffix(w, "s") {
+		return strings.Contains(name, w[:len(w)-1]) || strings.HasSuffix(w, "es") && strings.Contains(name, w[:len(w)-2])
+	}
+	return false
+}
+
+// LacksWords is the words of query that name does not contain, each once, in
+// the query's order and case.
+func LacksWords(name, query string) []string {
+	name = dimension.ReplaceAllString(strings.ToLower(name), "${1}x${2}")
+	var lacks []string
+	for _, w := range strings.Fields(query) {
+		if lw := strings.ToLower(w); !named(name, lw) && !slices.ContainsFunc(lacks, func(l string) bool {
+			return strings.EqualFold(l, w)
+		}) {
+			lacks = append(lacks, w)
 		}
 	}
-	return len(ws) > 0
+	return lacks
 }
 
 // sizeWord is a query word that is a size or a quantity: 14mm, 1.75mm, 2.4m,

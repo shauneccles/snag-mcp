@@ -2,6 +2,7 @@ package shop
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/kensantoso/snag-mcp/internal/bunnings"
@@ -66,5 +67,28 @@ func TestStripSizes(t *testing.T) {
 		if rest != want[0] || !reflect.DeepEqual(dropped, want[1]) {
 			t.Errorf("StripSizes(%q) = %q, %q", q, rest, dropped)
 		}
+	}
+}
+
+func TestLacksWords(t *testing.T) {
+	for _, c := range []struct {
+		name, query string
+		want        []string
+	}{
+		{"Example M8 x 1.2m Galvanised Threaded Rod", "M8 zinc threaded rod 1m", []string{"zinc", "1m"}},
+		{"Example Treated Pine Post 90 x 90mm", "pine posts", nil},
+		{"Example Plastic Storage Box", "storage boxes", nil},
+		{"Example Nylon Lock Nut", "nyloc nut Nyloc", []string{"nyloc"}},
+		{"Example Bus Bar", "bus", nil},
+		{"Example 90 x 45mm H3 Treated Pine - 2.4m", "90x45 treated pine 2.4m", nil},
+		{"Example 90 x 45 x 2400mm Pine", "45x2400 pine", nil},
+		{"Example 70 x 35mm Pine", "90x45mm pine", []string{"90x45mm"}},
+	} {
+		if got := LacksWords(c.name, c.query); !slices.Equal(got, c.want) {
+			t.Errorf("LacksWords(%q, %q) = %v, want %v", c.name, c.query, got, c.want)
+		}
+	}
+	if NamedWith("Example Rod", " ") {
+		t.Error("an empty query names everything")
 	}
 }
