@@ -463,6 +463,23 @@ func TestSearchPartialMatches(t *testing.T) {
 	if out.PartialMatches || len(out.Products[0].LacksWords) != 0 || len(f.queries) != 1 {
 		t.Errorf("a full match: %+v, queries %q", out, f.queries)
 	}
+
+	// A word the product's categories hold is not lacking: Bunnings files the
+	// rod under a category that says what its name leaves out.
+	galv["categories"] = json.RawMessage(`["|building-hardware|fasteners-fixings|zinc-threaded-rod|"]`)
+	f.queries = nil
+	out = searchTool(t, cs, map[string]any{"query": "M8 zinc threaded rod", "location": "3194"})
+	if out.PartialMatches || len(out.Products[0].LacksWords) != 0 || len(f.queries) != 1 {
+		t.Errorf("named by its category: %+v, queries %q", out, f.queries)
+	}
+
+	// A query the agent writes as an expression goes to Bunnings as it is; no
+	// product need hold every word of it, so none lacks any.
+	f.queries = nil
+	out = searchTool(t, cs, map[string]any{"query": "(M10 zinc rod) OR (M8 stainless rod)", "location": "3194"})
+	if out.PartialMatches || len(out.Products[0].LacksWords) != 0 || len(out.Products[1].LacksWords) != 0 || len(f.queries) != 1 {
+		t.Errorf("an expression: %+v, queries %q", out, f.queries)
+	}
 }
 
 // A pasted product link searches for that item alone, not its words.

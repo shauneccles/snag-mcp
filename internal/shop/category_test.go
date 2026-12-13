@@ -44,6 +44,26 @@ func TestLooseQuery(t *testing.T) {
 	}
 }
 
+func TestWithCategories(t *testing.T) {
+	got := WithCategories("Example Privacy Knob Set", []string{"|building-hardware|door-hardware|door-knobs-sets|", "not a path"})
+	if want := "Example Privacy Knob Set | door hardware | door knobs sets"; got != want {
+		t.Errorf("WithCategories = %q, want %q", got, want)
+	}
+	if got := WithCategories("Example Rod", nil); got != "Example Rod" {
+		t.Errorf("WithCategories with no paths = %q", got)
+	}
+	// Observed 2026-12-13: "door knob" found knob sets that lack "door" in
+	// their names; the category names it. The department does not count.
+	knob := WithCategories("Ikonic Bright Chrome Ruby Privacy Knob Set", []string{"|building-hardware|door-hardware|door-knobs-sets|"})
+	if l := LacksWords(knob, "door knob"); l != nil {
+		t.Errorf("LacksWords(knob set in door-knobs-sets, door knob) = %v", l)
+	}
+	plug := WithCategories("Example Single Outlet Plug", []string{"|electrical-smart-home|power-points|"})
+	if l := LacksWords(plug, "smart plug"); !slices.Equal(l, []string{"smart"}) {
+		t.Errorf("LacksWords(plug in electrical-smart-home, smart plug) = %v, want [smart]", l)
+	}
+}
+
 func TestNamedWith(t *testing.T) {
 	if !NamedWith("Digital Luggage Scale 50kg", "luggage scale") || NamedWith("Gorilla 7kg Compact Digital Scale", "luggage scale") ||
 		NamedWith("anything", " ") {
@@ -84,6 +104,8 @@ func TestLacksWords(t *testing.T) {
 		{"Example Zip Lock Bag", "zip ties", []string{"zip", "ties"}},
 		{"Example Folding Saw Horse", "sawhorse", nil},
 		{"Example 3.6kg Sledge Hammer", "sledgehammer", nil},
+		{"Example 2000W Ceramic Tower Heater", "space heater", nil},
+		{"Example Indoor Wood Heater", "space heater", []string{"space", "heater"}},
 		{"Example 40mm P Trap", "p-trap", nil},
 		{"Example 3 Step Aluminium Ladder", "aluminum ladder", nil},
 		{"Example 9kg Propane Gas Cylinder", "propane tank", nil},

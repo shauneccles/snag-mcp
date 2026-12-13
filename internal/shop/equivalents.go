@@ -34,13 +34,13 @@ var equivalents = [][]string{
 	{"extension cord", "extension lead"},
 	{"electrical tape", "pvc tape"},
 	{"light bulb", "bulb", "globe"},
-	{"light fixture", "light fitting"},
+	{"light fixture", "light fitting", "ceiling light"},
 	{"smoke detector", "smoke alarm"},
 	{"carbon monoxide detector", "co detector", "carbon monoxide alarm"},
 	{"window ac unit", "window ac", "window air conditioner"},
 	{"ac unit", "air conditioner"},
 	{"crown molding", "crown moulding", "cornice"},
-	{"baseboard", "skirting"},
+	{"baseboard", "skirting board", "skirting", "primed moulding"},
 	{"quarter round", "quad"},
 	{"sawzall", "reciprocating saw"},
 	{"weed whacker", "weed eater", "string trimmer", "whipper snipper", "line trimmer"},
@@ -59,6 +59,11 @@ var equivalents = [][]string{
 	{"bug spray", "insect spray", "insecticide"},
 	{"cinder block", "besser block", "concrete block"},
 	{"sump pump", "submersible pump"},
+	{"space heater", "portable electric heater"},
+	{"furnace filter", "return air filter", "air conditioner filter"},
+	{"plywood sheet", "plywood"},
+	{"osb sheet", "osb"},
+	{"drywall sheet", "plasterboard sheet", "plasterboard"},
 	{"closet", "wardrobe"},
 	{"wrench set", "spanner set"},
 	{"allen wrench", "allen key", "hex key"},
@@ -77,6 +82,15 @@ var equivalents = [][]string{
 	{"center", "centre"},
 	{"tire", "tyre"},
 	{"liter", "litre"},
+}
+
+// alsoNamed are more names for a group's thing, by the group's first form,
+// that count when a product's name is checked but are not searched for:
+// Bunnings ranks wood heaters first for "(fan heater) OR (tower heater)", and
+// the right ones for "(space heater) OR (portable electric heater)", whose
+// names then say fan heater or tower heater.
+var alsoNamed = map[string][]string{
+	"space heater": {"fan heater", "tower heater", "panel heater", "convection heater", "bar heater", "oil heater", "oil radiator"},
 }
 
 // equivalentAt is the group whose form the query words starting at i spell,

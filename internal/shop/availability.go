@@ -79,7 +79,7 @@ func SearchFields(stores []Store, region string) []string {
 		"itemnumber", "name", "brandname", "productroutingurl", "rating", "ratingcount",
 		"isactive", "sellername", "availableinregions", "unitofprice",
 		"comparisonunit", "comparisonunitofmeasure",
-		"promotionalcampaign", "promotionalcampaignend", "baseproduct",
+		"promotionalcampaign", "promotionalcampaignend", "baseproduct", "categories",
 	}
 	f = append(f, TimberFields...)
 	if region != "" {

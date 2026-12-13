@@ -77,6 +77,25 @@ func LooseQuery(query string) string {
 	return strings.Join(groups, " OR ")
 }
 
+// WithCategories is a product's name followed by the words of its category
+// paths below the department, for LacksWords and NamedWith: Bunnings says
+// what a product is in its categories when the name does not, as a "Knob Set"
+// filed under door-knobs-sets or a "Monocel Stain" under wood-stains. The
+// department is left out, or every product in electrical-smart-home would
+// name "smart".
+func WithCategories(name string, paths []string) string {
+	parts := []string{name}
+	for _, p := range paths {
+		if !ValidCategory(p) {
+			continue
+		}
+		for _, s := range strings.Split(strings.Trim(p, "|"), "|")[1:] {
+			parts = append(parts, strings.ReplaceAll(s, "-", " "))
+		}
+	}
+	return strings.Join(parts, " | ")
+}
+
 // NamedWith reports whether name has every word of query, in any order and
 // case, so a listing counts only what is named as asked, not a partial match.
 func NamedWith(name, query string) bool {
@@ -119,7 +138,7 @@ func LacksWords(name, query string) []string {
 	}
 	for i := 0; i < len(ws); {
 		if g, n := equivalentAt(ws, i); n > 0 {
-			if !slices.ContainsFunc(g, func(f string) bool { return namedForm(name, f) }) {
+			if forms := append(slices.Clone(g), alsoNamed[g[0]]...); !slices.ContainsFunc(forms, func(f string) bool { return namedForm(name, f) }) {
 				for _, w := range ws[i : i+n] {
 					lack(w)
 				}

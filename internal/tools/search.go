@@ -135,10 +135,12 @@ type productHit struct {
 	Promotion      *promotion  `json:"promotion,omitempty"`
 	// Timber is the treatment, grade, species and uses, as published.
 	Timber *shop.Timber `json:"timber,omitempty"`
-	// LacksWords is the words of the query the name does not contain: a
-	// partial match, such as the right rod in another finish.
+	// LacksWords is the words of the query neither the name nor the
+	// categories hold: a partial match, such as the right rod in another
+	// finish.
 	LacksWords []string `json:"lacks_words,omitempty"`
 	URL        string   `json:"url"`
+	categories []string
 }
 
 type searchOut struct {
@@ -367,13 +369,13 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 		// is the answer.
 		listedCheck := func(words string) {
 			if r, err := d.API.Search(ctx, bunnings.SearchRequest{
-				Query: shop.WithEquivalents(words), AQ: shop.ListedQuery + inCategory, Fields: []string{"name"}, Store: stores[0].ID, Region: a.region, Count: 50,
+				Query: shop.WithEquivalents(words), AQ: shop.ListedQuery + inCategory, Fields: []string{"name", "categories"}, Store: stores[0].ID, Region: a.region, Count: 50,
 			}); err == nil {
 				// Partial matches are counted too: only a name with every
 				// word is the thing asked for.
 				n := 0
 				for _, x := range r.Results {
-					if name := x.Str("name"); shop.NamedWith(name, words) {
+					if name := x.Str("name"); shop.NamedWith(shop.WithCategories(name, x.Strs("categories")), words) {
 						n++
 						if len(out.ListedExamples) < 3 {
 							out.ListedExamples = append(out.ListedExamples, name)
@@ -405,11 +407,13 @@ func registerSearchProducts(s *mcp.Server, d *Deps) {
 		// product with every word: the M8 rod in another finish, the zinc rod
 		// in another size. Each says what it lacks, and whether Bunnings
 		// lists one with every word at all says if more searching could help.
-		if !exact && strings.TrimSpace(query) != "" && len(out.Products) > 0 {
+		// A query written as an expression ("(a) OR (b)") goes to Bunnings as it
+		// is, and no one product need hold all its words.
+		if !exact && strings.TrimSpace(query) != "" && !strings.ContainsAny(query, "()") && len(out.Products) > 0 {
 			partial := true
 			for i := range out.Products {
 				p := &out.Products[i]
-				p.LacksWords = shop.LacksWords(p.Name, query)
+				p.LacksWords = shop.LacksWords(shop.WithCategories(p.Name, p.categories), query)
 				partial = partial && len(p.LacksWords) > 0
 			}
 			if partial && len(out.DroppedWords) == 0 && !out.MatchedAnyWord && len(out.BrandsMatched) == 0 {
@@ -513,6 +517,7 @@ func hit(r bunnings.Raw, offers []shop.Offer, pref *StoreRef) productHit {
 		ItemNumber: r.Str("itemnumber"), Name: strings.TrimSpace(r.Str("name")), Brand: r.Str("brandname"),
 		StoresSelling: len(offers), URL: shop.URL(r), PriceMin: offers[0].Price, PriceMax: offers[0].Price,
 	}
+	h.categories = r.Strs("categories")
 	for _, o := range offers {
 		h.PriceMin, h.PriceMax = min(h.PriceMin, o.Price), max(h.PriceMax, o.Price)
 	}
